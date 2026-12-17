@@ -1,0 +1,49 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+key.properties
+local.properties
+
+# Node / Backend dependencies & runtime files
+node_modules/
+Backend/uploads/
+*.log
+npm-debug.log*
+yarn-error.log*
+
+# Desktop / Distribution builds (large binaries)
+dist/
+build/
+**/build/
+
+# Flutter build & ephemeral generated files
+Frontend/flutter_web/
+.dart_tool/
+**/.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+**/ephemeral/
+**/.gradle/
+**/.cxx/
+*.iml
+.idea/
+
+# Databases & backups
+*.db
+*.sqlite
+*.sqlite3
+*.bak
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp

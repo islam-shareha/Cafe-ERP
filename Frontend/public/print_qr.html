@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>طباعة كيو آر المنيو وتقييمات العملاء | ASCS Cafe QR</title>
+  <link rel="icon" type="image/jpeg" href="/public/ascs_logo.jpg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800;900&family=Tajawal:wght@500;700&family=Source+Code+Pro:wght@600&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
+  <style>
+    :root {
+      --bg-page: #1A110C;
+      --bg-card: #281D17;
+      --bg-subtle: #332821;
+      --text-main: #F2DFD5;
+      --text-muted: #D6C3BB;
+      --primary: #F6B99C;
+      --on-primary: #4C2612;
+      --secondary: #FFB688;
+      --border: #51443E;
+      --success-bg: #005321;
+      --success-fg: #6BFF8F;
+      --warning-bg: #653E00;
+      --warning-fg: #FFDDB8;
+      --stand-accent: #301102;
+    }
+    html:not(.dark) {
+      --bg-page: #FFF8F5;
+      --bg-card: #FFFFFF;
+      --bg-subtle: #FEF1E8;
+      --text-main: #201A15;
+      --text-muted: #51443E;
+      --primary: #301102;
+      --on-primary: #FFFFFF;
+      --secondary: #954912;
+      --border: #D6C3BB;
+      --success-bg: #95F8A7;
+      --success-fg: #00210A;
+      --warning-bg: #FFDCC3;
+      --warning-fg: #2F1500;
+      --stand-accent: #301102;
+    }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      background-color: var(--bg-page);
+      color: var(--text-main);
+      font-family: 'Tajawal', 'Cairo', sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 24px 16px 40px;
+    }
+    h1, h2, h3, .controls-title, .mode-tab, .btn, .stand-title {
+      font-family: 'Cairo', sans-serif;
+    }
+    .controls-card {
+      background: var(--bg-card);
+      border-radius: 20px;
+      padding: 22px 24px;
+      max-width: 680px;
+      width: 100%;
+      margin-bottom: 24px;
+      border: 1px solid var(--border);
+    }
+    .controls-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .controls-title {
+      font-size: 18px;
+      font-weight: 800;
+      color: var(--primary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .theme-pill {
+      padding: 6px 12px;
+      border-radius: 9999px;
+      border: 1px solid var(--border);
+      background: var(--bg-subtle);
+      color: var(--primary);
+      font-family: 'Cairo', sans-serif;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .form-row {
+      display: flex;
+      gap: 12px;
+      margin-bottom: 12px;
+      flex-wrap: wrap;
+    }
+    .form-group {
+      flex: 1;
+      min-width: 200px;
+    }
+    .form-label {
+      display: block;
+      font-family: 'Cairo', sans-serif;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+    .form-input {
+      width: 100%;
+      padding: 10px 14px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 14px;
+      font-family: 'Source Code Pro', monospace;
+      background: var(--bg-subtle);
+      color: var(--text-main);
+      outline: none;
+      direction: ltr;
+      text-align: left;
+    }
+    .form-input:focus {
+      border-color: var(--primary);
+    }
+    .btn-group {
+      display: flex;
+      gap: 10px;
+      margin-top: 14px;
+      flex-wrap: wrap;
+    }
+    .btn {
+      padding: 10px 18px;
+      border-radius: 9999px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      border: 1px solid transparent;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      transition: opacity 0.15s;
+      text-decoration: none;
+    }
+    .btn-primary {
+      background: var(--primary);
+      color: var(--on-primary);
+    }
+    .btn-primary:hover {
+      opacity: 0.9;
+    }
+    .btn-secondary {
+      background: var(--bg-subtle);
+      color: var(--text-main);
+      border-color: var(--border);
+    }
+    .btn-secondary:hover {
+      border-color: var(--primary);
+    }
+    .mode-tabs {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+    .mode-tab {
+      flex: 1;
+      min-width: 180px;
+      padding: 10px 14px;
+      border-radius: 9999px;
+      border: 1px solid var(--border);
+      background: var(--bg-subtle);
+      color: var(--text-muted);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .mode-tab.active,
+    .mode-tab.reviews-active {
+      background: var(--primary);
+      color: var(--on-primary);
+      border-color: var(--primary);
+    }
+    .stand-container {
+      width: 100%;
+      max-width: 440px;
+      background: #FFFFFF;
+      color: #201A15;
+      border-radius: 28px;
+      overflow: hidden;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25);
+      border: 2px solid #D6C3BB;
+      text-align: center;
+      position: relative;
+    }
+    .stand-header {
+      background: linear-gradient(135deg, #1A110C 0%, #4A2511 100%);
+      color: #FFEDE6;
+      padding: 32px 24px 32px 24px;
+      position: relative;
+    }
+    .stand-header::after {
+      content: '';
+      position: absolute;
+      bottom: -15px;
+      left: 0;
+      right: 0;
+      height: 30px;
+      background: #FFFFFF;
+      border-radius: 24px 24px 0 0;
+    }
+    .cafe-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(246, 185, 156, 0.16);
+      color: #F6B99C;
+      padding: 6px 14px;
+      border-radius: 9999px;
+      font-family: 'Cairo', sans-serif;
+      font-size: 12px;
+      font-weight: 700;
+      margin-bottom: 12px;
+      border: 1px solid rgba(246, 185, 156, 0.35);
+    }
+    .stand-title {
+      font-size: 26px;
+      font-weight: 900;
+      margin-bottom: 4px;
+    }
+    .stand-subtitle {
+      font-size: 13.5px;
+      color: #F6B99C;
+      font-weight: 600;
+    }
+    .stand-body {
+      padding: 20px 28px 30px 28px;
+      background: #FFFFFF;
+    }
+    .table-chip {
+      display: inline-block;
+      background: #FEF1E8;
+      color: #301102;
+      padding: 5px 16px;
+      border-radius: 9999px;
+      font-family: 'Cairo', sans-serif;
+      font-weight: 800;
+      font-size: 13px;
+      margin-bottom: 16px;
+      border: 1px solid #D6C3BB;
+    }
+    .qr-frame {
+      background: #FFFFFF;
+      padding: 16px;
+      border-radius: 22px;
+      display: inline-block;
+      border: 3px solid #301102;
+      box-shadow: 0 8px 30px rgba(48, 17, 2, 0.12);
+      margin-bottom: 20px;
+    }
+    #qrCanvas {
+      display: block;
+      border-radius: 12px;
+    }
+    .qr-instruction {
+      font-family: 'Cairo', sans-serif;
+      font-size: 15.5px;
+      font-weight: 800;
+      color: #201A15;
+      margin-bottom: 8px;
+      line-height: 1.5;
+    }
+    .features-pill {
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 14px;
+      flex-wrap: wrap;
+    }
+    .feat-item {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-family: 'Cairo', sans-serif;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #301102;
+      background: #FEF1E8;
+      padding: 5px 12px;
+      border-radius: 9999px;
+      border: 1px solid #D6C3BB;
+    }
+    .url-preview {
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px dashed #D6C3BB;
+      font-size: 12px;
+      color: #51443E;
+      direction: ltr;
+      word-break: break-all;
+      font-family: 'Source Code Pro', monospace;
+    }
+    @media print {
+      body {
+        background: white;
+        padding: 0;
+      }
+      .controls-card {
+        display: none !important;
+      }
+      .stand-container {
+        box-shadow: none;
+        border: 2px solid #000;
+        margin: 0 auto;
+        max-width: 480px;
+        page-break-inside: avoid;
+      }
+      .stand-header {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="controls-card">
+    <div class="controls-top">
+      <div class="controls-title">
+        <span>⚙️</span>
+        <span>لوحة تخصيص وطباعة أكواد QR المنفصلة</span>
+      </div>
+      <button type="button" class="theme-pill" id="themeToggleBtn" onclick="togglePrintPageTheme()">☀️ الوضع الصباحي</button>
+    </div>
+
+    <div class="mode-tabs">
+      <button type="button" class="mode-tab active" id="modeMenuBtn" onclick="switchQrMode('menu')">☕ كيو آر المنيو الإلكتروني</button>
+      <button type="button" class="mode-tab" id="modeReviewsBtn" onclick="switchQrMode('reviews')">⭐ كيو آر تقييمات العملاء (منفصل)</button>
+    </div>
+
+    <div class="form-row">
+      <div class="form-group" style="flex: 2;">
+        <label class="form-label" id="urlInputLabel">رابط المنيو (IP أو الدومين):</label>
+        <input type="text" id="targetUrlInput" class="form-input" value="http://192.168.1.2:3000/menu" oninput="updateQr()">
+      </div>
+      <div class="form-group" id="tableInputGroup" style="flex: 1;">
+        <label class="form-label">رقم الطاولة (اختياري):</label>
+        <input type="text" id="tableNumInput" class="form-input" style="direction: rtl; text-align: center; font-family: 'Cairo', sans-serif;" placeholder="عامة لجميع الطاولات" oninput="updateTableBadge()">
+      </div>
+    </div>
+
+    <div class="btn-group">
+      <button class="btn btn-primary" onclick="window.print()">
+        <span>🖨️</span>
+        <span>طباعة ستاند الطاولات (Print)</span>
+      </button>
+      <button class="btn btn-secondary" onclick="downloadQr()">
+        <span>📥</span>
+        <span>تحميل صورة الكيو آر (PNG)</span>
+      </button>
+      <a href="/menu" target="_blank" id="previewPageLink" class="btn btn-secondary">
+        <span id="previewPageIcon">🍽️</span>
+        <span id="previewPageText">تجربة فتح صفحة المنيو</span>
+      </a>
+    </div>
+  </div>
+
+  <div class="stand-container" id="printableCard">
+    <div class="stand-header" id="standHeader">
+      <div class="cafe-badge">
+        <span>☕</span>
+        <span>كافيه الباشمهندس | ASCS Cafe</span>
+      </div>
+      <h1 class="stand-title" id="standTitle">المنيو الإلكتروني</h1>
+      <p class="stand-subtitle" id="standSubtitle">Smart Digital Menu</p>
+    </div>
+
+    <div class="stand-body">
+      <div id="tableBadgeContainer" style="display: none;">
+        <span class="table-chip" id="tableBadgeText">طاولة رقم 1</span>
+      </div>
+
+      <div class="qr-frame" id="qrFrame">
+        <canvas id="qrCanvas" width="230" height="230"></canvas>
+      </div>
+
+      <p class="qr-instruction" id="qrInstruction">
+        امسح الكود بكاميرا هاتفك 📱<br>
+        لتصفح المنيو والطلب مباشرة من طاولتك ☕
+      </p>
+
+      <div class="features-pill" id="featuresPills">
+        <div class="feat-item">📋 قائمة أسعار حية</div>
+        <div class="feat-item">🛎️ طلب مباشر للطاولة</div>
+        <div class="feat-item">🔥 الأكثر طلباً</div>
+      </div>
+
+      <div class="url-preview" id="urlPreviewText">http://192.168.1.2:3000/menu</div>
+    </div>
+  </div>
+
+  <script>
+    let currentQrMode = 'menu';
+
+    function togglePrintPageTheme() {
+      const root = document.documentElement;
+      root.classList.toggle('dark');
+      const isDark = root.classList.contains('dark');
+      localStorage.setItem('ascs_theme', isDark ? 'dark' : 'light');
+      document.getElementById('themeToggleBtn').innerText = isDark ? '☀️ الوضع الصباحي' : '🌙 الوضع الليلي';
+    }
+
+    function getBaseOrigin() {
+      const currentHost = window.location.hostname;
+      const currentPort = window.location.port ? `:${window.location.port}` : '';
+      if (currentHost && currentHost !== 'localhost' && currentHost !== '127.0.0.1') {
+        return `${window.location.protocol}//${currentHost}${currentPort}`;
+      }
+      return window.location.origin;
+    }
+
+    function switchQrMode(mode) {
+      currentQrMode = mode === 'reviews' ? 'reviews' : 'menu';
+      const menuBtn = document.getElementById('modeMenuBtn');
+      const reviewsBtn = document.getElementById('modeReviewsBtn');
+      const urlInput = document.getElementById('targetUrlInput');
+      const urlLabel = document.getElementById('urlInputLabel');
+      const tableGroup = document.getElementById('tableInputGroup');
+      const standHeader = document.getElementById('standHeader');
+      const standTitle = document.getElementById('standTitle');
+      const standSub = document.getElementById('standSubtitle');
+      const qrFrame = document.getElementById('qrFrame');
+      const qrInst = document.getElementById('qrInstruction');
+      const pills = document.getElementById('featuresPills');
+      const prevLink = document.getElementById('previewPageLink');
+      const prevIcon = document.getElementById('previewPageIcon');
+      const prevText = document.getElementById('previewPageText');
+
+      const base = getBaseOrigin();
+      if (currentQrMode === 'reviews') {
+        menuBtn.className = 'mode-tab';
+        reviewsBtn.className = 'mode-tab reviews-active';
+        urlLabel.innerText = 'رابط تقييمات العملاء (IP أو الدومين):';
+        urlInput.value = `${base}/reviews`;
+        tableGroup.style.display = 'none';
+        document.getElementById('tableBadgeContainer').style.display = 'none';
+        standHeader.style.background = 'linear-gradient(135deg, #1A110C 0%, #7E3B00 100%)';
+        qrFrame.style.borderColor = '#4A2511';
+        standTitle.innerText = 'تقييمات العملاء';
+        standSub.innerText = 'Customer Feedback & Reviews';
+        standSub.style.color = '#FFDBC9';
+        qrInst.innerHTML = 'امسح الكود بكاميرا هاتفك 📱<br>وشاركنا رأيك وتقييمك لتجربتك معنا ⭐';
+        pills.innerHTML = '<div class="feat-item">⭐ قيّم تجربتك</div><div class="feat-item">💬 شاركنا رأيك</div><div class="feat-item">☕ رأيك يهمنا</div>';
+        prevLink.href = '/reviews';
+        prevIcon.innerText = '⭐';
+        prevText.innerText = 'تجربة فتح صفحة التقييمات';
+      } else {
+        menuBtn.className = 'mode-tab active';
+        reviewsBtn.className = 'mode-tab';
+        urlLabel.innerText = 'رابط المنيو (IP أو الدومين):';
+        urlInput.value = `${base}/menu`;
+        tableGroup.style.display = 'block';
+        standHeader.style.background = 'linear-gradient(135deg, #1A110C 0%, #4A2511 100%)';
+        qrFrame.style.borderColor = '#301102';
+        standTitle.innerText = 'المنيو الإلكتروني';
+        standSub.innerText = 'Smart Digital Menu';
+        standSub.style.color = '#F6B99C';
+        qrInst.innerHTML = 'امسح الكود بكاميرا هاتفك 📱<br>لتصفح المنيو والطلب مباشرة من طاولتك ☕';
+        pills.innerHTML = '<div class="feat-item">📋 قائمة أسعار حية</div><div class="feat-item">🛎️ طلب مباشر للطاولة</div><div class="feat-item">🔥 الأكثر طلباً</div>';
+        prevLink.href = '/menu';
+        prevIcon.innerText = '🍽️';
+        prevText.innerText = 'تجربة فتح صفحة المنيو';
+        updateTableBadge();
+      }
+      updateQr();
+    }
+
+    function updateQr() {
+      let url = document.getElementById('targetUrlInput').value.trim();
+      if (!url) url = window.location.origin + (currentQrMode === 'reviews' ? '/reviews' : '/menu');
+
+      let finalUrl = url;
+      if (currentQrMode === 'menu') {
+        const tableNum = document.getElementById('tableNumInput').value.trim();
+        if (tableNum) {
+          const separator = finalUrl.includes('?') ? '&' : '?';
+          finalUrl += `${separator}table=${encodeURIComponent(tableNum)}`;
+        }
+      }
+
+      document.getElementById('urlPreviewText').innerText = finalUrl;
+
+      const canvas = document.getElementById('qrCanvas');
+      QRCode.toCanvas(canvas, finalUrl, {
+        width: 230,
+        margin: 2,
+        errorCorrectionLevel: 'H',
+        color: {
+          dark: '#1A110C',
+          light: '#FFFFFF'
+        }
+      }, function (error) {
+        if (error) console.error(error);
+      });
+    }
+
+    function updateTableBadge() {
+      if (currentQrMode !== 'menu') return;
+      const tableNum = document.getElementById('tableNumInput').value.trim();
+      const badgeCont = document.getElementById('tableBadgeContainer');
+      const badgeText = document.getElementById('tableBadgeText');
+
+      if (tableNum) {
+        badgeCont.style.display = 'block';
+        badgeText.innerText = `طاولة رقم: ${tableNum}`;
+      } else {
+        badgeCont.style.display = 'none';
+      }
+      updateQr();
+    }
+
+    function downloadQr() {
+      const canvas = document.getElementById('qrCanvas');
+      const a = document.createElement('a');
+      a.download = currentQrMode === 'reviews' ? 'ASCS_Cafe_QR_Reviews.png' : 'ASCS_Cafe_QR_Menu.png';
+      a.href = canvas.toDataURL('image/png');
+      a.click();
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      const savedTheme = localStorage.getItem('ascs_theme') || 'dark';
+      document.documentElement.classList.toggle('dark', savedTheme !== 'light');
+      document.getElementById('themeToggleBtn').innerText = document.documentElement.classList.contains('dark') ? '☀️ الوضع الصباحي' : '🌙 الوضع الليلي';
+      const params = new URLSearchParams(window.location.search);
+      const isReviews = params.get('mode') === 'reviews' || window.location.pathname.includes('reviews-qr');
+      switchQrMode(isReviews ? 'reviews' : 'menu');
+    });
+  </script>
+</body>
+</html>

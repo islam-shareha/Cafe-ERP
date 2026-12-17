@@ -1,0 +1,7 @@
+{
+  "serverUrl": "https://your-cafe-server.example.com",
+  "printKey": "PASTE_YOUR_KEY_FROM_ADMIN_PANEL",
+  "pollIntervalMs": 2000,
+  "overridePrinterType": "",
+  "overridePrinterTarget": ""
+}

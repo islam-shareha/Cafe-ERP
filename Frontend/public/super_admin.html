@@ -1,0 +1,1151 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>إدارة التراخيص والمستخدمين — ASCS Cafe</title>
+  <link rel="icon" type="image/jpeg" href="/public/ascs_logo.jpg">
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">
+    globalThis.tailwind = globalThis.tailwind || {};
+    globalThis.tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            'light-primary': '#301102',
+            'light-on-primary': '#FFFFFF',
+            'light-primary-container': '#4A2511',
+            'light-on-primary-container': '#FFEDE6',
+            'light-secondary': '#954912',
+            'light-on-secondary': '#FFFFFF',
+            'light-secondary-container': '#FFDBC9',
+            'light-on-secondary-container': '#321200',
+            'light-surface': '#FFF8F5',
+            'light-surface-container-lowest': '#FFFFFF',
+            'light-surface-container-low': '#FEF1E8',
+            'light-surface-container': '#F9EBE2',
+            'light-surface-container-high': '#F3E6DD',
+            'light-surface-container-highest': '#EDE0D7',
+            'light-on-surface': '#201A15',
+            'light-on-surface-variant': '#51443E',
+            'light-outline-variant': '#D6C3BB',
+            'light-success': '#006D30',
+            'light-success-container': '#95F8A7',
+            'light-on-success-container': '#00210A',
+            'light-warning': '#904D00',
+            'light-warning-container': '#FFDCC3',
+            'light-on-warning-container': '#2F1500',
+            'light-error': '#B91C1C',
+            'light-on-error': '#FFFFFF',
+            'dark-primary': '#F6B99C',
+            'dark-on-primary': '#4C2612',
+            'dark-primary-container': '#4A2511',
+            'dark-on-primary-container': '#FFEDE6',
+            'dark-secondary': '#FFB688',
+            'dark-on-secondary': '#512400',
+            'dark-secondary-container': '#7E3B00',
+            'dark-on-secondary-container': '#FFEDE4',
+            'dark-surface': '#1A110C',
+            'dark-surface-container-lowest': '#150C07',
+            'dark-surface-container-low': '#231A13',
+            'dark-surface-container': '#281D17',
+            'dark-surface-container-high': '#332821',
+            'dark-surface-container-highest': '#3E322C',
+            'dark-on-surface': '#F2DFD5',
+            'dark-on-surface-variant': '#D6C3BB',
+            'dark-outline-variant': '#51443E',
+            'dark-success': '#4AE176',
+            'dark-success-container': '#005321',
+            'dark-on-success-container': '#6BFF8F',
+            'dark-warning': '#FFB95F',
+            'dark-warning-container': '#653E00',
+            'dark-on-warning-container': '#FFDDB8',
+            'dark-error': '#FFB3AD',
+            'dark-on-error': '#68000A'
+          },
+          fontFamily: {
+            'headline': ['"Cairo"', 'sans-serif'],
+            'body': ['"Tajawal"', 'sans-serif'],
+            'label': ['"Cairo"', 'sans-serif'],
+            'mono': ['"Source Code Pro"', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;700;800&family=Tajawal:wght@500;700&family=Source+Code+Pro:wght@600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <!-- Leaflet Map CSS & JS for GPS Tracking -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <style>
+    .material-symbols-outlined {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    #devicesMap {
+      width: 100%;
+      height: 320px;
+      z-index: 1;
+    }
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 10, 7, 0.65);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      padding: 20px;
+    }
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 10px 22px;
+      border-radius: 9999px;
+      font-size: 13px;
+      font-weight: 700;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+      display: none;
+      z-index: 9999;
+    }
+  </style>
+</head>
+<body class="bg-light-surface dark:bg-dark-surface text-light-on-surface dark:text-dark-on-surface font-body overflow-x-hidden min-h-screen flex flex-col">
+
+  <!-- Top Horizontal Command Shell -->
+  <header class="w-full bg-light-surface-container-low dark:bg-dark-surface-container-low border-b border-light-outline-variant dark:border-dark-outline-variant px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-50">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-xl bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary flex items-center justify-center shrink-0">
+        <span class="material-symbols-outlined text-[20px]" aria-hidden="true">coffee</span>
+      </div>
+      <div class="flex flex-col">
+        <span class="font-headline text-base font-bold text-light-primary dark:text-dark-primary">ASCS Cafe</span>
+        <span class="font-label text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant" data-i18n="portal_sub">بوابة إدارة النظام والتراخيص المركزية</span>
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <div id="navUserBadge" style="display: none;" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant font-label text-xs">
+        <span class="w-2 h-2 rounded-full bg-light-success dark:bg-dark-success"></span>
+        <span><span data-i18n="admin_lbl">المسؤول:</span> <strong id="navUsername">abosamir</strong></span>
+      </div>
+
+      <button id="lang-toggle" type="button" aria-label="تغيير اللغة" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-label text-xs font-semibold hover:border-light-primary dark:hover:border-dark-primary">
+        <span class="material-symbols-outlined text-[16px]" aria-hidden="true">translate</span>
+        <span id="lang-label">EN</span>
+      </button>
+
+      <button id="theme-toggle" type="button" aria-label="تبديل الوضع الليلي والصباحي" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-primary dark:text-dark-primary font-label text-xs font-semibold hover:border-light-primary dark:hover:border-dark-primary">
+        <span id="theme-icon" class="material-symbols-outlined text-[16px]" aria-hidden="true">light_mode</span>
+        <span id="theme-label">الوضع الصباحي</span>
+      </button>
+
+      <button id="btnLogout" type="button" style="display: none;" onclick="logout()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-light-error/40 dark:border-dark-error/40 text-light-error dark:text-dark-error font-label text-xs font-bold hover:bg-light-error/10 dark:hover:bg-dark-error/10">
+        <span class="material-symbols-outlined text-[16px]" aria-hidden="true">logout</span>
+        <span data-i18n="btn_logout">خروج</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="max-w-7xl mx-auto w-full p-4 sm:p-6 flex-1 flex flex-col">
+
+    <!-- 1. Centered Supervisor Auth Card -->
+    <div id="loginSection" style="display: none;" class="flex-1 flex items-center justify-center py-8">
+      <section class="w-full max-w-md rounded-3xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-7 sm:p-8 flex flex-col gap-6">
+        <div class="flex flex-col items-center gap-2 text-center">
+          <div class="w-12 h-12 rounded-2xl bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary flex items-center justify-center">
+            <span class="material-symbols-outlined text-[24px]" aria-hidden="true">admin_panel_settings</span>
+          </div>
+          <h1 class="font-headline text-xl font-bold text-light-on-surface dark:text-dark-on-surface" data-i18n="login_title">تسجيل دخول المشرف</h1>
+          <p class="font-body text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-i18n="login_sub">أدخل بيانات السوبر أدمن للوصول إلى لوحة التراخيص</p>
+        </div>
+
+        <div id="loginAlert" style="display: none;" class="px-4 py-2.5 rounded-xl border border-light-error/40 dark:border-dark-error/40 bg-light-error/10 dark:bg-dark-error/10 text-light-error dark:text-dark-error text-xs font-semibold"></div>
+
+        <form id="loginForm" onsubmit="handleSuperAdminLogin(event)" class="flex flex-col gap-4">
+          <label class="flex flex-col gap-1.5">
+            <span class="font-label text-xs font-semibold text-light-on-surface dark:text-dark-on-surface" data-i18n="f_user">اسم المستخدم</span>
+            <input type="text" id="loginUsername" required autocomplete="username" placeholder="abosamir" class="w-full px-4 py-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-body text-sm focus:outline-none focus:border-light-primary dark:focus:border-dark-primary">
+          </label>
+
+          <label class="flex flex-col gap-1.5">
+            <span class="font-label text-xs font-semibold text-light-on-surface dark:text-dark-on-surface" data-i18n="f_pass">كلمة المرور</span>
+            <div class="relative flex items-center">
+              <input type="password" id="loginPassword" required autocomplete="current-password" placeholder="••••••••" class="w-full px-4 pl-10 py-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-mono text-sm focus:outline-none focus:border-light-primary dark:focus:border-dark-primary">
+              <button id="toggle-pass" type="button" aria-label="إظهار كلمة المرور" class="absolute left-3 text-light-on-surface-variant dark:text-dark-on-surface-variant">
+                <span id="eye-icon" class="material-symbols-outlined text-[18px]" aria-hidden="true">visibility_off</span>
+              </button>
+            </div>
+          </label>
+
+          <button type="submit" id="loginSubmitBtn" class="w-full inline-flex items-center justify-center gap-2 px-6 py-3 min-h-12 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-sm font-bold hover:opacity-90 transition disabled:opacity-60" data-i18n="btn_submit">دخول لوحة التحكم</button>
+        </form>
+      </section>
+    </div>
+
+    <!-- 2. Super Admin Dashboard -->
+    <div id="dashboardSection" style="display: none;" class="flex flex-col gap-6">
+
+      <!-- Page Header -->
+      <div class="flex flex-wrap items-center justify-between gap-4">
+        <div class="flex flex-col gap-1">
+          <h1 class="font-headline text-2xl sm:text-3xl font-bold text-light-on-surface dark:text-dark-on-surface" data-i18n="page_title">إدارة تراخيص الأجهزة وحسابات المستخدمين</h1>
+          <p class="font-body text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-i18n="page_sub">التحكم الشامل في توليد مفاتيح التفعيل لأجهزة الكاشير، متابعة مواقعها الجغرافية، وإدارة صلاحيات الموظفين</p>
+        </div>
+        <button type="button" onclick="openAddUserModal()" class="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-sm font-bold hover:opacity-90">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">person_add</span>
+          <span data-i18n="btn_add_staff">إضافة حساب موظف جديد</span>
+        </button>
+      </div>
+
+      <!-- POS License Generator -->
+      <section class="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-6 flex flex-col gap-4">
+        <header class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-light-outline-variant dark:border-dark-outline-variant">
+          <div class="flex items-center gap-3">
+            <span class="material-symbols-outlined text-[22px] text-light-primary dark:text-dark-primary" aria-hidden="true">key</span>
+            <div class="flex flex-col">
+              <h2 class="font-headline text-lg font-bold text-light-on-surface dark:text-dark-on-surface" data-i18n="gen_title">توليد تراخيص أجهزة نقاط البيع (POS License Generator)</h2>
+              <span class="font-body text-xs sm:text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-i18n="gen_sub">إصدار مفتاح تفعيل فوري للكافيه (شهري، سنوي، أو مدى الحياة) بدون الحاجة لطلب معرف المازربورد من العميل</span>
+            </div>
+          </div>
+          <span class="px-3.5 py-1 rounded-full bg-light-success-container dark:bg-dark-success-container text-light-on-success-container dark:text-dark-on-success-container font-label text-xs font-semibold" data-i18n="gen_badge">تشفير HMAC-SHA256 (يعمل أوفلاين)</span>
+        </header>
+
+        <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+          <label class="md:col-span-3 flex flex-col gap-1.5">
+            <span class="font-label text-xs font-semibold text-light-on-surface dark:text-dark-on-surface" data-i18n="f_cafe">اسم الكافيه / العميل</span>
+            <input type="text" id="licClientName" placeholder="مثال: كافيه النخيل" class="w-full px-3.5 py-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-body text-sm focus:outline-none focus:border-light-primary dark:focus:border-dark-primary">
+          </label>
+          <label class="md:col-span-3 flex flex-col gap-1.5">
+            <span class="font-label text-xs font-semibold text-light-on-surface dark:text-dark-on-surface" data-i18n="f_device">اسم الجهاز / الفرع</span>
+            <input type="text" id="licDeviceName" placeholder="كاشير الصالة 1" class="w-full px-3.5 py-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-body text-sm focus:outline-none focus:border-light-primary dark:focus:border-dark-primary">
+          </label>
+          <label class="md:col-span-2 flex flex-col gap-1.5">
+            <span class="font-label text-xs font-semibold text-light-on-surface dark:text-dark-on-surface" data-i18n="f_plan">مدة الاشتراك</span>
+            <select id="licDurationType" class="w-full px-3 py-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-body text-sm focus:outline-none focus:border-light-primary dark:focus:border-dark-primary">
+              <option value="monthly">اشتراك شهري (1 شهر)</option>
+              <option value="3months">اشتراك ربع سنوي (3 أشهر)</option>
+              <option value="yearly">اشتراك سنوي (1 سنة)</option>
+              <option value="lifetime">دائم مدى الحياة (Lifetime)</option>
+            </select>
+          </label>
+          <label class="md:col-span-2 flex flex-col gap-1.5">
+            <span class="font-label text-xs font-semibold text-light-on-surface dark:text-dark-on-surface" data-i18n="f_hwid">كود الجهاز (يتولد تلقائياً)</span>
+            <input type="text" id="licDeviceCode" placeholder="توليد تلقائي" dir="ltr" class="w-full px-3 py-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-mono text-xs focus:outline-none focus:border-light-primary dark:focus:border-dark-primary">
+          </label>
+          <div class="md:col-span-2">
+            <button type="button" onclick="generatePOSLicense()" class="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[42px] rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-xs font-bold hover:opacity-90" data-i18n="btn_gen">توليد مفتاح التفعيل</button>
+          </div>
+        </div>
+
+        <div id="licenseResultBox" style="display: none;" class="p-4 rounded-xl bg-light-success-container/50 dark:bg-dark-success-container/40 border border-light-success/40 dark:border-dark-success/40 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant mb-1">
+              مفتاح التفعيل الصادر للجهاز: <strong id="licenseMetaDisplay" class="text-light-primary dark:text-dark-primary"></strong>
+            </div>
+            <div id="generatedKeyDisplay" class="font-mono text-base font-bold text-light-primary dark:text-dark-primary" dir="ltr">ASCS-M1-20261220-XXXXXXXX</div>
+          </div>
+          <button type="button" id="copyLicBtn" onclick="copyGeneratedLicense()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-light-surface-container-lowest dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-label text-xs font-bold hover:border-light-primary dark:hover:border-dark-primary">
+            <span class="material-symbols-outlined text-[15px]" aria-hidden="true">content_copy</span>
+            <span>نسخ المفتاح</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- GPS Device Tracker & Connected Devices -->
+      <section class="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-6 flex flex-col gap-4">
+        <header class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-light-outline-variant dark:border-dark-outline-variant">
+          <div class="flex items-center gap-3">
+            <span class="material-symbols-outlined text-[22px] text-light-secondary dark:text-dark-secondary" aria-hidden="true">location_on</span>
+            <div class="flex flex-col">
+              <h2 class="font-headline text-lg font-bold text-light-on-surface dark:text-dark-on-surface" data-i18n="gps_title">الأجهزة المتفعلة وأماكنها على الخريطة (GPS Device Tracker)</h2>
+              <span class="font-body text-xs sm:text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-i18n="gps_sub">المواقع الجغرافية الحية لنقاط البيع المتصلة، معرفات العتاد، وحالة سريان التراخيص</span>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span id="activeDevicesBadge" class="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-light-success-container dark:bg-dark-success-container text-light-on-success-container dark:text-dark-on-success-container font-label text-xs font-semibold tabular-nums">0 جهاز متصل الآن</span>
+            <button type="button" onclick="loadRegisteredDevices()" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-label text-xs font-semibold hover:border-light-primary dark:hover:border-dark-primary">
+              <span class="material-symbols-outlined text-[15px]" aria-hidden="true">refresh</span>
+              <span data-i18n="btn_refresh">تحديث البيانات</span>
+            </button>
+          </div>
+        </header>
+
+        <div class="rounded-xl overflow-hidden border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container-low dark:bg-dark-surface-container-high">
+          <div id="devicesMap"></div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-right border-collapse">
+            <thead>
+              <tr class="border-b border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant font-label text-xs">
+                <th class="py-2.5 px-3" data-i18n="th_hwid">معرف الجهاز (Device ID)</th>
+                <th class="py-2.5 px-3" data-i18n="th_branch">العميل / الفرع</th>
+                <th class="py-2.5 px-3" data-i18n="th_plan">نوع الترخيص والانتهاء</th>
+                <th class="py-2.5 px-3" data-i18n="th_gps">موقع GPS</th>
+                <th class="py-2.5 px-3" data-i18n="th_ip">عنوان IP وآخر نشاط</th>
+                <th class="py-2.5 px-3" data-i18n="th_status">الحالة</th>
+                <th class="py-2.5 px-3 text-center" data-i18n="th_actions">الإجراءات</th>
+              </tr>
+            </thead>
+            <tbody id="devicesTableBody">
+              <tr>
+                <td colspan="7" class="text-center py-6 text-light-on-surface-variant dark:text-dark-on-surface-variant text-sm">جاري تحميل بيانات الأجهزة...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 5 KPI Cards -->
+      <section class="grid grid-cols-2 md:grid-cols-5 gap-4">
+        <article class="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 flex flex-col gap-1">
+          <span class="font-label text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant" data-i18n="k_total">إجمالي الحسابات</span>
+          <span id="statTotalUsers" class="font-headline text-2xl font-bold text-light-primary dark:text-dark-primary tabular-nums">0</span>
+        </article>
+        <article class="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 flex flex-col gap-1">
+          <span class="font-label text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant" data-i18n="k_enabled">الحسابات المفعلة</span>
+          <span id="statActiveUsers" class="font-headline text-2xl font-bold text-light-success dark:text-dark-success tabular-nums">0</span>
+        </article>
+        <article class="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 flex flex-col gap-1">
+          <span class="font-label text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant" data-i18n="k_disabled">الحسابات المعطلة</span>
+          <span id="statInactiveUsers" class="font-headline text-2xl font-bold text-light-error dark:text-dark-error tabular-nums">0</span>
+        </article>
+        <article class="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 flex flex-col gap-1">
+          <span class="font-label text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant" data-i18n="k_admins">مشرفين الفروع (Admin)</span>
+          <span id="statAdmins" class="font-headline text-2xl font-bold text-light-secondary dark:text-dark-secondary tabular-nums">0</span>
+        </article>
+        <article class="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-4 flex flex-col gap-1">
+          <span class="font-label text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant" data-i18n="k_cashiers">موظفي الكاشير (Cashier)</span>
+          <span id="statCashiers" class="font-headline text-2xl font-bold text-light-on-surface dark:text-dark-on-surface tabular-nums">0</span>
+        </article>
+      </section>
+
+      <!-- Staff Accounts Directory -->
+      <section class="bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant rounded-2xl p-6 flex flex-col gap-4">
+        <header class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-light-outline-variant dark:border-dark-outline-variant">
+          <div class="flex flex-col">
+            <h2 class="font-headline text-lg font-bold text-light-on-surface dark:text-dark-on-surface" data-i18n="staff_title">سجل مستخدمي وموظفي النظام</h2>
+            <span class="font-body text-xs sm:text-sm text-light-on-surface-variant dark:text-dark-on-surface-variant" data-i18n="staff_sub">تعديل أسماء المستخدمين، تغيير كلمات المرور، أو تعطيل صلاحيات الدخول</span>
+          </div>
+        </header>
+
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="relative w-full sm:w-80">
+            <span class="material-symbols-outlined text-[18px] text-light-on-surface-variant dark:text-dark-on-surface-variant absolute right-3 top-2.5" aria-hidden="true">search</span>
+            <input type="text" id="searchInput" oninput="filterUsers()" placeholder="بحث بالاسم أو رقم الهاتف..." class="w-full pr-9 pl-4 py-2 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-body text-xs focus:outline-none focus:border-light-primary dark:focus:border-dark-primary">
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button type="button" data-filter-type="role" data-value="all" onclick="setRoleFilter('all', this)" class="px-3.5 py-1.5 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-xs font-semibold">الكل</button>
+            <button type="button" data-filter-type="role" data-value="admin" onclick="setRoleFilter('admin', this)" class="px-3.5 py-1.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant font-label text-xs font-semibold">المشرفين (Admins)</button>
+            <button type="button" data-filter-type="role" data-value="cashier" onclick="setRoleFilter('cashier', this)" class="px-3.5 py-1.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant font-label text-xs font-semibold">الكاشير (Cashiers)</button>
+            <button type="button" data-filter-type="role" data-value="super_admin" onclick="setRoleFilter('super_admin', this)" class="px-3.5 py-1.5 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant font-label text-xs font-semibold">السوبر أدمن</button>
+          </div>
+        </div>
+
+        <div id="usersContainer" class="flex flex-col gap-2.5"></div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Modal: Edit Username & Password -->
+  <div class="modal-overlay" id="editModalOverlay">
+    <div class="w-full max-w-md rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-6 shadow-2xl">
+      <div class="flex items-center justify-between pb-3 mb-4 border-b border-light-outline-variant dark:border-dark-outline-variant">
+        <h3 class="font-headline text-base font-bold text-light-on-surface dark:text-dark-on-surface">تعديل بيانات الحساب</h3>
+        <button type="button" onclick="closeEditModal()" class="text-light-on-surface-variant dark:text-dark-on-surface-variant text-lg leading-none">✕</button>
+      </div>
+      <form id="editForm" onsubmit="handleEditSubmit(event)" class="flex flex-col gap-3.5">
+        <input type="hidden" id="editOriginalUsername">
+        <label class="flex flex-col gap-1">
+          <span class="font-label text-xs font-semibold text-light-on-surface dark:text-dark-on-surface">اسم المستخدم (Username)</span>
+          <input type="text" id="editUsername" required class="w-full px-3.5 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface text-sm">
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="font-label text-xs font-semibold text-light-on-surface dark:text-dark-on-surface">كلمة المرور الجديدة (اتركه فارغاً للإبقاء على الحالية)</span>
+          <input type="password" id="editPassword" placeholder="كلمة المرور الجديدة..." class="w-full px-3.5 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface text-sm">
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="font-label text-xs font-semibold text-light-on-surface dark:text-dark-on-surface">الصلاحية</span>
+          <select id="editRole" class="w-full px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface text-sm">
+            <option value="cashier">كاشير (صلاحيات البيع POS)</option>
+            <option value="admin">أدمن فرع (إدارة المخزن والأسعار)</option>
+            <option value="super_admin">سوبر أدمن (صلاحية كاملة)</option>
+          </select>
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="font-label text-xs font-semibold text-light-on-surface dark:text-dark-on-surface">رقم الهاتف</span>
+          <input type="text" id="editPhone" placeholder="01012345678" dir="ltr" class="w-full px-3.5 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface text-sm text-right">
+        </label>
+        <div class="flex items-center justify-end gap-2 pt-3 border-t border-light-outline-variant dark:border-dark-outline-variant">
+          <button type="button" onclick="closeEditModal()" class="px-4 py-2 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-label text-xs font-semibold">إلغاء</button>
+          <button type="submit" id="btnEditSubmit" class="px-5 py-2 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-xs font-bold">حفظ التعديلات</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Add New User -->
+  <div class="modal-overlay" id="addUserModalOverlay">
+    <div class="w-full max-w-md rounded-2xl bg-light-surface-container-lowest dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant p-6 shadow-2xl">
+      <div class="flex items-center justify-between pb-3 mb-4 border-b border-light-outline-variant dark:border-dark-outline-variant">
+        <h3 class="font-headline text-base font-bold text-light-on-surface dark:text-dark-on-surface">إضافة حساب موظف جديد</h3>
+        <button type="button" onclick="closeAddUserModal()" class="text-light-on-surface-variant dark:text-dark-on-surface-variant text-lg leading-none">✕</button>
+      </div>
+      <form id="addUserForm" onsubmit="handleAddUserSubmit(event)" class="flex flex-col gap-3.5">
+        <label class="flex flex-col gap-1">
+          <span class="font-label text-xs font-semibold text-light-on-surface dark:text-dark-on-surface">اسم المستخدم</span>
+          <input type="text" id="addUsername" required placeholder="مثال: ahmed_pos" class="w-full px-3.5 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface text-sm">
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="font-label text-xs font-semibold text-light-on-surface dark:text-dark-on-surface">كلمة المرور</span>
+          <input type="password" id="addPassword" required placeholder="6 أحرف أو أرقام على الأقل" class="w-full px-3.5 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface text-sm">
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="font-label text-xs font-semibold text-light-on-surface dark:text-dark-on-surface">الصلاحية</span>
+          <select id="addRole" class="w-full px-3 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface text-sm">
+            <option value="cashier">كاشير (صلاحيات البيع ونقاط البيع POS)</option>
+            <option value="admin">أدمن فرع (إدارة المخزن والأسعار)</option>
+          </select>
+        </label>
+        <label class="flex flex-col gap-1">
+          <span class="font-label text-xs font-semibold text-light-on-surface dark:text-dark-on-surface">رقم الهاتف (اختياري)</span>
+          <input type="text" id="addPhone" placeholder="01012345678" dir="ltr" class="w-full px-3.5 py-2 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface text-sm text-right">
+        </label>
+        <div class="flex items-center justify-end gap-2 pt-3 border-t border-light-outline-variant dark:border-dark-outline-variant">
+          <button type="button" onclick="closeAddUserModal()" class="px-4 py-2 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-label text-xs font-semibold">إلغاء</button>
+          <button type="submit" id="btnAddSubmit" class="px-5 py-2 rounded-full bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary font-label text-xs font-bold">حفظ الحساب</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast font-label" id="toast"></div>
+
+  <script>
+    const htmlEl = document.documentElement;
+    const themeBtn = document.getElementById('theme-toggle');
+    const themeIcon = document.getElementById('theme-icon');
+    const themeLabel = document.getElementById('theme-label');
+    const langBtn = document.getElementById('lang-toggle');
+    const langLabel = document.getElementById('lang-label');
+    const passInput = document.getElementById('loginPassword');
+    const togglePass = document.getElementById('toggle-pass');
+    const eyeIcon = document.getElementById('eye-icon');
+
+    if (togglePass && passInput) {
+      togglePass.addEventListener('click', () => {
+        const hidden = passInput.type === 'password';
+        passInput.type = hidden ? 'text' : 'password';
+        eyeIcon.textContent = hidden ? 'visibility' : 'visibility_off';
+      });
+    }
+
+    const dict = {
+      ar: {
+        portal_sub: 'بوابة إدارة النظام والتراخيص المركزية',
+        admin_lbl: 'المسؤول:',
+        btn_logout: 'خروج',
+        login_title: 'تسجيل دخول المشرف',
+        login_sub: 'أدخل بيانات السوبر أدمن للوصول إلى لوحة التراخيص',
+        f_user: 'اسم المستخدم',
+        f_pass: 'كلمة المرور',
+        btn_submit: 'دخول لوحة التحكم',
+        page_title: 'إدارة تراخيص الأجهزة وحسابات المستخدمين',
+        page_sub: 'التحكم الشامل في توليد مفاتيح التفعيل لأجهزة الكاشير، متابعة مواقعها الجغرافية، وإدارة صلاحيات الموظفين',
+        btn_add_staff: 'إضافة حساب موظف جديد',
+        gen_title: 'توليد تراخيص أجهزة نقاط البيع (POS License Generator)',
+        gen_sub: 'إصدار مفتاح تفعيل فوري للكافيه (شهري، سنوي، أو مدى الحياة) بدون الحاجة لطلب معرف المازربورد من العميل',
+        gen_badge: 'تشفير HMAC-SHA256 (يعمل أوفلاين)',
+        f_cafe: 'اسم الكافيه / العميل',
+        f_device: 'اسم الجهاز / الفرع',
+        f_plan: 'مدة الاشتراك',
+        f_hwid: 'كود الجهاز (يتولد تلقائياً)',
+        btn_gen: 'توليد مفتاح التفعيل',
+        gps_title: 'الأجهزة المتفعلة وأماكنها على الخريطة (GPS Device Tracker)',
+        gps_sub: 'المواقع الجغرافية الحية لنقاط البيع المتصلة، معرفات العتاد، وحالة سريان التراخيص',
+        btn_refresh: 'تحديث البيانات',
+        th_hwid: 'معرف الجهاز (Device ID)',
+        th_branch: 'العميل / الفرع',
+        th_plan: 'نوع الترخيص والانتهاء',
+        th_gps: 'موقع GPS',
+        th_ip: 'عنوان IP وآخر نشاط',
+        th_status: 'الحالة',
+        th_actions: 'الإجراءات',
+        k_total: 'إجمالي الحسابات',
+        k_enabled: 'الحسابات المفعلة',
+        k_disabled: 'الحسابات المعطلة',
+        k_admins: 'مشرفين الفروع (Admin)',
+        k_cashiers: 'موظفي الكاشير (Cashier)',
+        staff_title: 'سجل مستخدمي وموظفي النظام',
+        staff_sub: 'تعديل أسماء المستخدمين، تغيير كلمات المرور، أو تعطيل صلاحيات الدخول'
+      },
+      en: {
+        portal_sub: 'Central Licensing & System Portal',
+        admin_lbl: 'Admin:',
+        btn_logout: 'Sign Out',
+        login_title: 'Supervisor Sign In',
+        login_sub: 'Enter Super Admin credentials to access the licensing console',
+        f_user: 'Username',
+        f_pass: 'Password',
+        btn_submit: 'Enter Control Panel',
+        page_title: 'Device Licenses & Staff Accounts',
+        page_sub: 'Generate offline POS activation keys, monitor live GPS terminals, and manage staff access roles',
+        btn_add_staff: 'Add Staff Account',
+        gen_title: 'POS License Generator',
+        gen_sub: 'Issue instant activation keys (monthly, annual, or lifetime) without manual hardware ID entry',
+        gen_badge: 'HMAC-SHA256 Offline Ready',
+        f_cafe: 'Cafe / Client Name',
+        f_device: 'Terminal / Branch Name',
+        f_plan: 'Subscription Plan',
+        f_hwid: 'Device Code (Auto)',
+        btn_gen: 'Generate License Key',
+        gps_title: 'Connected Devices & GPS Tracker',
+        gps_sub: 'Live geolocation for active POS terminals, client identifiers, and license status',
+        btn_refresh: 'Refresh Data',
+        th_hwid: 'Hardware ID',
+        th_branch: 'Client / Branch',
+        th_plan: 'License Plan',
+        th_gps: 'GPS Location',
+        th_ip: 'IP Address',
+        th_status: 'Status',
+        th_actions: 'Actions',
+        k_total: 'Total Accounts',
+        k_enabled: 'Active Accounts',
+        k_disabled: 'Disabled',
+        k_admins: 'Branch Admins',
+        k_cashiers: 'Cashiers',
+        staff_title: 'System Users & Staff Directory',
+        staff_sub: 'Update usernames, reset passwords, or toggle login permissions'
+      }
+    };
+
+    function updateThemeLabel() {
+      const isDark = htmlEl.classList.contains('dark');
+      const isAr = htmlEl.lang === 'ar';
+      themeIcon.textContent = isDark ? 'light_mode' : 'dark_mode';
+      themeLabel.textContent = isDark ? (isAr ? 'الوضع الصباحي' : 'Morning') : (isAr ? 'الوضع الليلي' : 'Night');
+    }
+
+    function applyLang(lang, save = true) {
+      const next = lang === 'en' ? 'en' : 'ar';
+      htmlEl.lang = next;
+      htmlEl.dir = next === 'ar' ? 'rtl' : 'ltr';
+      langLabel.textContent = next === 'ar' ? 'EN' : 'عربي';
+      if (save) localStorage.setItem('ascs_lang', next);
+      updateThemeLabel();
+      document.querySelectorAll('[data-i18n]').forEach((el) => {
+        const k = el.getAttribute('data-i18n');
+        if (dict[next][k]) el.textContent = dict[next][k];
+      });
+    }
+
+    themeBtn.addEventListener('click', () => {
+      htmlEl.classList.toggle('dark');
+      localStorage.setItem('ascs_theme', htmlEl.classList.contains('dark') ? 'dark' : 'light');
+      updateThemeLabel();
+    });
+
+    langBtn.addEventListener('click', () => {
+      applyLang(htmlEl.lang === 'ar' ? 'en' : 'ar', true);
+    });
+
+    let allUsers = [];
+    let currentRoleFilter = 'all';
+    let currentStatusFilter = 'all';
+    let authToken = localStorage.getItem('ascs_super_admin_token') || '';
+
+    window.addEventListener('DOMContentLoaded', async () => {
+      const savedTheme = localStorage.getItem('ascs_theme') || 'dark';
+      htmlEl.classList.toggle('dark', savedTheme !== 'light');
+      applyLang(localStorage.getItem('ascs_lang') || 'ar', false);
+      await checkSession();
+    });
+
+    async function checkSession() {
+      try {
+        const res = await fetch('/api/me', {
+          headers: {
+            'x-session-id': authToken,
+            'Accept': 'application/json'
+          }
+        });
+        if (res.ok) {
+          const me = await res.json();
+          if (me && (me.role === 'super_admin' || me.username === 'abosamir')) {
+            showDashboard(me.username);
+            loadUsers();
+            loadRegisteredDevices();
+            return;
+          }
+        }
+      } catch (e) {
+        console.error(e);
+      }
+      showLogin();
+    }
+
+    function showLogin() {
+      document.getElementById('loginSection').style.display = 'flex';
+      document.getElementById('dashboardSection').style.display = 'none';
+      document.getElementById('navUserBadge').style.display = 'none';
+      document.getElementById('btnLogout').style.display = 'none';
+    }
+
+    function showDashboard(username) {
+      document.getElementById('loginSection').style.display = 'none';
+      document.getElementById('dashboardSection').style.display = 'flex';
+      document.getElementById('navUserBadge').style.display = 'inline-flex';
+      document.getElementById('btnLogout').style.display = 'inline-flex';
+      document.getElementById('navUsername').textContent = username || 'abosamir';
+      setTimeout(() => { if (devicesMap) devicesMap.invalidateSize(); }, 300);
+    }
+
+    async function handleSuperAdminLogin(e) {
+      e.preventDefault();
+      const btn = document.getElementById('loginSubmitBtn');
+      const alertBox = document.getElementById('loginAlert');
+      const user = document.getElementById('loginUsername').value.trim();
+      const pass = document.getElementById('loginPassword').value;
+
+      btn.disabled = true;
+      btn.textContent = 'جاري التحقق...';
+      alertBox.style.display = 'none';
+
+      try {
+        const res = await fetch('/api/super-admin/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: user, password: pass })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'فشل تسجيل الدخول');
+
+        authToken = data.token;
+        localStorage.setItem('ascs_super_admin_token', authToken);
+        showDashboard(data.username);
+        await loadUsers();
+        await loadRegisteredDevices();
+        showToast(`مرحباً بك يا ${data.username}! تم تسجيل الدخول بنجاح`);
+      } catch (err) {
+        alertBox.textContent = err.message;
+        alertBox.style.display = 'block';
+      } finally {
+        btn.disabled = false;
+        btn.textContent = dict[htmlEl.lang === 'en' ? 'en' : 'ar'].btn_submit;
+      }
+    }
+
+    async function logout() {
+      try {
+        await fetch('/api/logout', { method: 'POST' });
+      } catch (_) {}
+      localStorage.removeItem('ascs_super_admin_token');
+      authToken = '';
+      showLogin();
+      showToast('تم تسجيل الخروج بنجاح');
+    }
+
+    async function loadUsers() {
+      try {
+        const res = await fetch('/api/users', {
+          headers: {
+            'x-session-id': authToken,
+            'Accept': 'application/json'
+          }
+        });
+        if (!res.ok) {
+          if (res.status === 401 || res.status === 403) {
+            logout();
+            return;
+          }
+          throw new Error('فشل جلب المستخدمين');
+        }
+        allUsers = await res.json();
+        updateStats();
+        filterUsers();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    function updateStats() {
+      const total = allUsers.length;
+      const active = allUsers.filter(u => u.is_active !== false).length;
+      const inactive = total - active;
+      const admins = allUsers.filter(u => u.role === 'admin').length;
+      const cashiers = allUsers.filter(u => u.role === 'cashier').length;
+
+      document.getElementById('statTotalUsers').textContent = total;
+      document.getElementById('statActiveUsers').textContent = active;
+      document.getElementById('statInactiveUsers').textContent = inactive;
+      document.getElementById('statAdmins').textContent = admins;
+      document.getElementById('statCashiers').textContent = cashiers;
+    }
+
+    function setRoleFilter(role, btn) {
+      currentRoleFilter = role;
+      const activeCls = ['bg-light-primary', 'dark:bg-dark-primary', 'text-light-on-primary', 'dark:text-dark-on-primary'];
+      const inactiveCls = ['bg-light-surface-container-low', 'dark:bg-dark-surface-container-high', 'border', 'border-light-outline-variant', 'dark:border-dark-outline-variant', 'text-light-on-surface-variant', 'dark:text-dark-on-surface-variant'];
+      document.querySelectorAll('[data-filter-type="role"]').forEach(el => {
+        el.classList.remove(...activeCls);
+        el.classList.add(...inactiveCls);
+      });
+      if (btn) {
+        btn.classList.remove(...inactiveCls);
+        btn.classList.add(...activeCls);
+      }
+      filterUsers();
+    }
+
+    function filterUsers() {
+      const search = (document.getElementById('searchInput').value || '').trim().toLowerCase();
+      const filtered = allUsers.filter(user => {
+        if (currentRoleFilter !== 'all' && user.role !== currentRoleFilter) return false;
+        if (currentStatusFilter === 'active' && user.is_active === false) return false;
+        if (currentStatusFilter === 'inactive' && user.is_active !== false) return false;
+        if (search) {
+          const matchUser = (user.username || '').toLowerCase().includes(search);
+          const matchPhone = (user.phone || '').includes(search);
+          return matchUser || matchPhone;
+        }
+        return true;
+      });
+      renderUsers(filtered);
+    }
+
+    function renderUsers(users) {
+      const container = document.getElementById('usersContainer');
+      if (users.length === 0) {
+        container.innerHTML = `<div class="text-center py-9 text-light-on-surface-variant dark:text-dark-on-surface-variant text-sm">لا توجد حسابات مطابقة للبحث أو الفلتر المختار</div>`;
+        return;
+      }
+      container.innerHTML = users.map(user => {
+        const isSuper = user.role === 'super_admin';
+        const isActive = user.is_active !== false;
+        const roleBadge = isSuper
+          ? '<span class="px-3 py-1 rounded-full bg-light-warning-container dark:bg-dark-warning-container text-light-on-warning-container dark:text-dark-on-warning-container font-label text-xs font-semibold">سوبر أدمن</span>'
+          : (user.role === 'admin'
+            ? '<span class="px-3 py-1 rounded-full bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container font-label text-xs font-semibold">مشرف فرع</span>'
+            : '<span class="px-3 py-1 rounded-full bg-light-surface-container dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-label text-xs font-semibold">كاشير</span>');
+
+        const statusBadge = isActive
+          ? '<span class="px-3 py-1 rounded-full bg-light-success-container dark:bg-dark-success-container text-light-on-success-container dark:text-dark-on-success-container font-label text-xs font-semibold">مفعّل</span>'
+          : '<span class="px-3 py-1 rounded-full bg-light-error/15 dark:bg-dark-error/15 text-light-error dark:text-dark-error font-label text-xs font-semibold">معطّل</span>';
+
+        const initial = (user.username || 'U')[0].toUpperCase();
+        const avatarCls = isSuper
+          ? 'bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary'
+          : 'bg-light-secondary-container dark:bg-dark-secondary-container text-light-on-secondary-container dark:text-dark-on-secondary-container';
+
+        return `
+          <article class="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant">
+            <div class="flex items-center gap-3">
+              <div class="w-10 h-10 rounded-full ${avatarCls} flex items-center justify-center font-headline text-sm font-bold">${initial}</div>
+              <div class="flex flex-col">
+                <span class="font-headline text-sm font-bold text-light-on-surface dark:text-dark-on-surface">${escapeHtml(user.username)}</span>
+                <span class="font-body text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums">هاتف: ${user.phone ? escapeHtml(user.phone) : 'غير مسجل'} • الفرع: ${escapeHtml(user.tenant_name || 'الفرع الرئيسي')}</span>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              ${roleBadge}
+              ${statusBadge}
+              <button type="button" onclick="openEditModal('${escapeHtml(user.username)}', '${escapeHtml(user.role)}', '${escapeHtml(user.phone || '')}')" class="px-3.5 py-1.5 rounded-full bg-light-surface-container dark:bg-dark-surface border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-label text-xs font-semibold hover:border-light-primary dark:hover:border-dark-primary">تعديل البيانات</button>
+              ${!isSuper ? `
+                <button type="button" onclick="toggleUserStatus('${escapeHtml(user.username)}', ${isActive})" class="px-3.5 py-1.5 rounded-full border border-light-outline-variant dark:border-dark-outline-variant bg-light-surface-container dark:bg-dark-surface font-label text-xs font-semibold ${isActive ? 'text-light-error dark:text-dark-error' : 'text-light-success dark:text-dark-success'}">
+                  ${isActive ? 'تعطيل' : 'تفعيل'}
+                </button>
+                <button type="button" onclick="deleteUser('${escapeHtml(user.username)}')" class="px-2.5 py-1.5 rounded-full border border-light-error/40 dark:border-dark-error/40 text-light-error dark:text-dark-error text-xs font-bold" title="حذف الحساب">✕</button>
+              ` : ''}
+            </div>
+          </article>
+        `;
+      }).join('');
+    }
+
+    // ================= GPS Map & Devices =================
+    let devicesMap = null;
+    let mapMarkersLayer = null;
+    let registeredDevicesList = [];
+
+    function initDevicesMap() {
+      if (devicesMap) {
+        setTimeout(() => devicesMap.invalidateSize(), 200);
+        return;
+      }
+      const mapContainer = document.getElementById('devicesMap');
+      if (!mapContainer || typeof L === 'undefined') return;
+      try {
+        devicesMap = L.map('devicesMap').setView([27.1874, 31.1954], 6);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          attribution: '© OpenStreetMap contributors'
+        }).addTo(devicesMap);
+        mapMarkersLayer = L.layerGroup().addTo(devicesMap);
+      } catch (e) {
+        console.warn('Map init error:', e);
+      }
+    }
+
+    async function loadRegisteredDevices() {
+      try {
+        initDevicesMap();
+        const res = await fetch('/api/super-admin/devices', {
+          headers: { 'x-session-id': authToken }
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'فشل جلب قائمة الأجهزة');
+
+        registeredDevicesList = data.devices || [];
+        renderDevicesTable(registeredDevicesList);
+        renderDevicesMapMarkers(registeredDevicesList);
+
+        const onlineCount = registeredDevicesList.filter(d => d.is_online).length;
+        const badge = document.getElementById('activeDevicesBadge');
+        if (badge) {
+          badge.innerHTML = `🟢 ${onlineCount} جهاز متصل الآن (من أصل ${registeredDevicesList.length})`;
+        }
+      } catch (err) {
+        console.error('Error loading devices:', err);
+      }
+    }
+
+    function renderDevicesMapMarkers(devices) {
+      if (!devicesMap || !mapMarkersLayer || typeof L === 'undefined') return;
+      mapMarkersLayer.clearLayers();
+      const bounds = [];
+      devices.forEach(dev => {
+        const lat = parseFloat(dev.latitude) || 27.1874;
+        const lon = parseFloat(dev.longitude) || 31.1954;
+        bounds.push([lat, lon]);
+        const isOnline = dev.is_online;
+        const isBlocked = dev.status === 'blocked';
+        const statusColor = isBlocked ? '#b91c1c' : (isOnline ? '#006D30' : '#51443E');
+        const statusText = isBlocked ? 'محظور' : (isOnline ? 'متصل الآن' : 'غير متصل');
+
+        const customIcon = L.divIcon({
+          className: 'custom-gps-pin',
+          html: `<div style="background: ${statusColor}; width: 28px; height: 28px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,0.3); display: flex; align-items: center; justify-content: center; font-size: 11px; color: #fff; font-weight: bold;">POS</div>`,
+          iconSize: [28, 28],
+          iconAnchor: [14, 14]
+        });
+
+        const googleMapsUrl = `https://www.google.com/maps?q=${lat},${lon}`;
+        const popupContent = `
+          <div style="font-family: Cairo, sans-serif; text-align: right; min-width: 220px; direction: rtl; padding: 4px;">
+            <h4 style="margin: 0 0 6px 0; color: #301102; font-size: 13px; font-weight: 700;">${escapeHtml(dev.device_name || 'جهاز POS')}</h4>
+            <div style="font-size: 11px; color: #51443E; margin-bottom: 4px;">العميل: <strong>${escapeHtml(dev.client_name || 'كافيه')}</strong></div>
+            <div style="font-size: 11px; margin-bottom: 4px;">كود الجهاز: <code style="direction: ltr; font-weight: bold; color: #301102;">${escapeHtml(dev.device_code)}</code></div>
+            <div style="font-size: 11px; margin-bottom: 4px;">الترخيص: <strong>${escapeHtml(dev.license_type_label || 'شهري')}</strong> (انتهاء: ${escapeHtml(dev.expiration_date || 'دائم')})</div>
+            <div style="font-size: 11px; margin-bottom: 6px;">الموقع: <strong>${escapeHtml(dev.city || 'أسيوط')}, ${escapeHtml(dev.country || 'مصر')}</strong></div>
+            <div style="font-size: 11px; margin-bottom: 10px;">الحالة: <span style="font-weight: bold; color: ${statusColor};">${statusText}</span></div>
+            <a href="${googleMapsUrl}" target="_blank" style="display: block; text-align: center; background: #301102; color: #FFF8F5; text-decoration: none; padding: 6px 10px; border-radius: 999px; font-size: 11px; font-weight: 700;">فتح على خرائط Google</a>
+          </div>
+        `;
+        L.marker([lat, lon], { icon: customIcon }).bindPopup(popupContent).addTo(mapMarkersLayer);
+      });
+      if (bounds.length > 0) {
+        try {
+          devicesMap.fitBounds(bounds, { maxZoom: 12, padding: [40, 40] });
+        } catch (_) {}
+      }
+    }
+
+    function renderDevicesTable(devices) {
+      const tbody = document.getElementById('devicesTableBody');
+      if (!tbody) return;
+      if (!devices || devices.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="7" class="text-center py-7 text-light-on-surface-variant dark:text-dark-on-surface-variant text-sm">
+              لا توجد أجهزة متفعلة مسجلة حتى الآن. قم بتوليد كود تفعيل لتسجيل أول جهاز.
+            </td>
+          </tr>
+        `;
+        return;
+      }
+
+      tbody.innerHTML = devices.map(dev => {
+        const lat = parseFloat(dev.latitude) || 27.1874;
+        const lon = parseFloat(dev.longitude) || 31.1954;
+        const googleMapsUrl = `https://www.google.com/maps?q=${lat},${lon}`;
+        const isOnline = dev.is_online;
+        const isBlocked = dev.status === 'blocked';
+
+        const statusBadge = isBlocked
+          ? '<span class="px-2.5 py-1 rounded-full bg-light-error/15 dark:bg-dark-error/15 text-light-error dark:text-dark-error font-label text-xs font-semibold">محظور</span>'
+          : (isOnline
+            ? '<span class="px-2.5 py-1 rounded-full bg-light-success-container dark:bg-dark-success-container text-light-on-success-container dark:text-dark-on-success-container font-label text-xs font-semibold">متصل الآن</span>'
+            : '<span class="px-2.5 py-1 rounded-full bg-light-surface-container dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant font-label text-xs font-semibold">غير متصل</span>');
+
+        let timeStr = 'منذ قليل';
+        if (dev.last_seen) {
+          const diffMins = Math.floor((new Date() - new Date(dev.last_seen)) / 60000);
+          if (diffMins < 1) timeStr = 'الآن';
+          else if (diffMins < 60) timeStr = `منذ ${diffMins} دقيقة`;
+          else timeStr = `منذ ${Math.floor(diffMins / 60)} ساعة`;
+        }
+
+        return `
+          <tr class="border-b border-light-outline-variant/60 dark:border-dark-outline-variant/60 font-body text-xs sm:text-sm hover:bg-light-surface-container-low/60 dark:hover:bg-dark-surface-container-high/50">
+            <td class="py-3 px-3">
+              <span class="font-mono text-xs font-semibold text-light-primary dark:text-dark-primary" dir="ltr">${escapeHtml(dev.device_code)}</span>
+              <button type="button" onclick="navigator.clipboard.writeText('${escapeHtml(dev.device_code)}'); showToast('تم نسخ كود الجهاز');" class="mr-1 text-light-on-surface-variant dark:text-dark-on-surface-variant" title="نسخ الكود">📋</button>
+            </td>
+            <td class="py-3 px-3">
+              <div class="font-semibold text-light-on-surface dark:text-dark-on-surface">${escapeHtml(dev.client_name || 'عميل كافيه')}</div>
+              <div class="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">${escapeHtml(dev.device_name || 'جهاز POS')}</div>
+            </td>
+            <td class="py-3 px-3">
+              <div class="font-semibold text-light-on-surface dark:text-dark-on-surface">${escapeHtml(dev.license_type_label || 'اشتراك شهري')}</div>
+              <div class="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">الانتهاء: ${escapeHtml(dev.expiration_date || 'دائم')}</div>
+            </td>
+            <td class="py-3 px-3">
+              <div class="font-semibold text-light-on-surface dark:text-dark-on-surface">${escapeHtml(dev.city || 'أسيوط')}، ${escapeHtml(dev.country || 'مصر')}</div>
+              <div class="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant tabular-nums" dir="ltr">${lat.toFixed(4)}, ${lon.toFixed(4)}</div>
+            </td>
+            <td class="py-3 px-3">
+              <div class="font-mono text-xs text-light-on-surface dark:text-dark-on-surface">${escapeHtml(dev.ip_address || '127.0.0.1')}</div>
+              <div class="text-xs text-light-on-surface-variant dark:text-dark-on-surface-variant">${timeStr}</div>
+            </td>
+            <td class="py-3 px-3">${statusBadge}</td>
+            <td class="py-3 px-3 text-center whitespace-nowrap">
+              <a href="${googleMapsUrl}" target="_blank" class="inline-flex px-2.5 py-1 rounded-full bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface text-xs font-semibold ml-1">خرائط Google</a>
+              <button type="button" onclick="toggleDeviceStatus('${escapeHtml(dev.device_code)}', '${isBlocked ? 'active' : 'blocked'}')" class="px-2.5 py-1 rounded-full text-xs font-semibold ml-1 ${isBlocked ? 'bg-light-primary dark:bg-dark-primary text-light-on-primary dark:text-dark-on-primary' : 'border border-light-error/40 dark:border-dark-error/40 text-light-error dark:text-dark-error'}">
+                ${isBlocked ? 'إلغاء الحظر' : 'حظر'}
+              </button>
+              <button type="button" onclick="deleteDevice('${escapeHtml(dev.device_code)}')" class="px-2 py-1 rounded-full border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface-variant dark:text-dark-on-surface-variant text-xs" title="حذف من السجل">✕</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    async function toggleDeviceStatus(deviceCode, newStatus) {
+      try {
+        const res = await fetch(`/api/super-admin/devices/${encodeURIComponent(deviceCode)}/status`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-session-id': authToken },
+          body: JSON.stringify({ status: newStatus })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'فشل تحديث حالة الجهاز');
+        showToast(data.message || 'تم تحديث حالة الجهاز');
+        await loadRegisteredDevices();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    async function deleteDevice(deviceCode) {
+      if (!confirm(`هل أنت متأكد من حذف الجهاز "${deviceCode}" من قائمة الأجهزة المسجلة؟`)) return;
+      try {
+        const res = await fetch(`/api/super-admin/devices/${encodeURIComponent(deviceCode)}`, {
+          method: 'DELETE',
+          headers: { 'x-session-id': authToken }
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'فشل حذف الجهاز');
+        showToast('تم حذف الجهاز من السجل');
+        await loadRegisteredDevices();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    async function generatePOSLicense() {
+      const devCode = document.getElementById('licDeviceCode').value.trim();
+      const clientName = document.getElementById('licClientName').value.trim() || 'كافيه جديد';
+      const deviceName = document.getElementById('licDeviceName').value.trim() || 'كاشير الصالة';
+      const type = document.getElementById('licDurationType').value;
+
+      try {
+        const res = await fetch('/api/super-admin/generate-license', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-session-id': authToken },
+          body: JSON.stringify({ deviceCode: devCode || undefined, type, clientName, deviceName })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'فشل توليد كود الترخيص');
+
+        if (data.deviceCode) document.getElementById('licDeviceCode').value = data.deviceCode;
+        document.getElementById('generatedKeyDisplay').innerText = data.licenseKey;
+        document.getElementById('licenseMetaDisplay').innerText = `${data.typeLabel} (ينتهي في: ${data.expirationDate})`;
+        document.getElementById('licenseResultBox').style.display = 'flex';
+        showToast('تم توليد مفتاح التفعيل بنجاح ✅');
+        await loadRegisteredDevices();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    function copyGeneratedLicense() {
+      const key = document.getElementById('generatedKeyDisplay').innerText;
+      if (!key) return;
+      navigator.clipboard.writeText(key).then(() => {
+        const btn = document.getElementById('copyLicBtn');
+        btn.innerText = 'تم النسخ بنجاح';
+        setTimeout(() => {
+          btn.innerHTML = `<span class="material-symbols-outlined text-[15px]" aria-hidden="true">content_copy</span><span>نسخ المفتاح</span>`;
+        }, 2000);
+      });
+    }
+
+    function openEditModal(username, role, phone) {
+      document.getElementById('editOriginalUsername').value = username;
+      document.getElementById('editUsername').value = username;
+      document.getElementById('editRole').value = role;
+      document.getElementById('editPassword').value = '';
+      document.getElementById('editPhone').value = phone || '';
+      document.getElementById('editModalOverlay').style.display = 'flex';
+    }
+
+    function closeEditModal() {
+      document.getElementById('editModalOverlay').style.display = 'none';
+    }
+
+    async function handleEditSubmit(e) {
+      e.preventDefault();
+      const originalUser = document.getElementById('editOriginalUsername').value;
+      const newUsername = document.getElementById('editUsername').value.trim();
+      const password = document.getElementById('editPassword').value;
+      const role = document.getElementById('editRole').value;
+      const phone = document.getElementById('editPhone').value.trim();
+      const btn = document.getElementById('btnEditSubmit');
+
+      btn.disabled = true;
+      btn.textContent = 'جاري الحفظ...';
+
+      try {
+        const res = await fetch(`/api/users/${encodeURIComponent(originalUser)}/credentials`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', 'x-session-id': authToken },
+          body: JSON.stringify({ newUsername, password, role, phone })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'فشل تعديل البيانات');
+
+        showToast('تم تحديث بيانات الحساب بنجاح');
+        closeEditModal();
+        await loadUsers();
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'حفظ التعديلات';
+      }
+    }
+
+    async function toggleUserStatus(username, currentActive) {
+      const newStatus = !currentActive;
+      try {
+        const res = await fetch(`/api/users/${encodeURIComponent(username)}/status`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', 'x-session-id': authToken },
+          body: JSON.stringify({ isActive: newStatus })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'فشل تغيير الحالة');
+
+        showToast(`تم ${newStatus ? 'تفعيل' : 'تعطيل'} الحساب`);
+        await loadUsers();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    async function deleteUser(username) {
+      if (!confirm(`هل أنت متأكد من حذف الحساب "${username}"؟`)) return;
+      try {
+        const res = await fetch(`/api/users/${encodeURIComponent(username)}`, {
+          method: 'DELETE',
+          headers: { 'x-session-id': authToken }
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'فشل حذف الحساب');
+
+        showToast('تم حذف الحساب بنجاح');
+        await loadUsers();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    function openAddUserModal() {
+      document.getElementById('addUsername').value = '';
+      document.getElementById('addPassword').value = '';
+      document.getElementById('addPhone').value = '';
+      document.getElementById('addUserModalOverlay').style.display = 'flex';
+    }
+
+    function closeAddUserModal() {
+      document.getElementById('addUserModalOverlay').style.display = 'none';
+    }
+
+    async function handleAddUserSubmit(e) {
+      e.preventDefault();
+      const username = document.getElementById('addUsername').value.trim();
+      const password = document.getElementById('addPassword').value;
+      const role = document.getElementById('addRole').value;
+      const phone = document.getElementById('addPhone').value.trim();
+      const btn = document.getElementById('btnAddSubmit');
+
+      btn.disabled = true;
+      btn.textContent = 'جاري الإضافة...';
+
+      try {
+        const res = await fetch('/api/users', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-session-id': authToken },
+          body: JSON.stringify({ username, password, role, phone })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'فشل إضافة المستخدم');
+
+        showToast(`تم إنشاء الحساب "${username}" بنجاح`);
+        closeAddUserModal();
+        await loadUsers();
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'حفظ الحساب';
+      }
+    }
+
+    function showToast(msg, type = 'success') {
+      const toast = document.getElementById('toast');
+      toast.textContent = msg;
+      toast.style.background = type === 'error' ? '#B91C1C' : '#301102';
+      toast.style.color = '#FFF8F5';
+      toast.style.display = 'block';
+      setTimeout(() => { toast.style.display = 'none'; }, 3000);
+    }
+
+    function escapeHtml(text) {
+      if (!text) return '';
+      return String(text)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    }
+  </script>
+</body>
+</html>
