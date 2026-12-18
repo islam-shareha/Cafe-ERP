@@ -27,9 +27,9 @@ class _TablesViewState extends State<TablesView> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && context.read<AuthState>().isAdmin) {
-        _loadReservations();
-      }
+      if (!mounted) return;
+      context.read<CafeState>().loadTableStatus();
+      if (context.read<AuthState>().isAdmin) _loadReservations();
     });
   }
 
@@ -461,7 +461,13 @@ class _TablesViewState extends State<TablesView> {
                               ),
                               icon: const Icon(Icons.check_circle_outline_rounded, size: 16),
                               label: Text(context.tr('إتاحة الطاولة', 'Free Table'), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                              onPressed: () => s.freeTable(tableKey),
+                              onPressed: () async {
+                                try {
+                                  await s.freeTable(tableKey);
+                                } catch (e) {
+                                  if (mounted) snack(context, e.toString(), error: true);
+                                }
+                              },
                             )
                           else
                             Container(

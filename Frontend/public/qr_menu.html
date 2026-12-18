@@ -948,8 +948,8 @@
         </div>
 
         <div>
-          <label for="orderCustName" class="block text-xs font-label font-bold mb-1">الاسم الثنائي *</label>
-          <input type="text" id="orderCustName" class="form-control" placeholder="مثال: أحمد محمد (الاسم الأول واسم العائلة)" required>
+          <label for="orderCustName" class="block text-xs font-label font-bold mb-1">الاسم (اختياري)</label>
+          <input type="text" id="orderCustName" class="form-control">
         </div>
 
         <div>
@@ -1215,6 +1215,8 @@
     let orderStatusPollTimer = null;
     let editingOrderContext = null;
     let preEditCartBackup = null;
+    let customerBusyTables = null;
+    let tableStatusRequestId = 0;
     const ACTIVE_ORDER_KEY = 'ascs_active_menu_order';
 
     const categoryLabels = {
@@ -1247,21 +1249,56 @@
       initReservationDefaults();
     });
 
-    function populateTableSelect() {
+    function populateTableSelect(busyTables = null, preserveSelection = false) {
       const sel = document.getElementById('orderTableSelect');
       if (!sel) return;
+      const previousValue = preserveSelection ? sel.value : '';
+      const busySet = busyTables instanceof Set ? busyTables : null;
       sel.innerHTML = '<option value="">-- اختر رقم الطاولة --</option>';
       for (let i = 1; i <= 50; i++) {
+        const tableName = `طاولة ${i}`;
         const opt = document.createElement('option');
-        opt.value = `طاولة ${i}`;
-        opt.textContent = `طاولة ${i}`;
+        opt.value = tableName;
+        const busy = busySet?.has(tableName) === true;
+        opt.disabled = busy;
+        opt.textContent = busy ? `${tableName} (مشغولة)` : tableName;
         sel.appendChild(opt);
       }
-      if (tableParam) {
+      let desiredValue = previousValue;
+      if (!desiredValue && tableParam) {
         const cleanNum = parseInt(tableParam, 10);
         if (!isNaN(cleanNum) && cleanNum >= 1 && cleanNum <= 50) {
-          sel.value = `طاولة ${cleanNum}`;
+          desiredValue = `طاولة ${cleanNum}`;
         }
+      }
+      if (desiredValue && !busySet?.has(desiredValue)) sel.value = desiredValue;
+    }
+
+    async function refreshCustomerTableOptions() {
+      const requestId = ++tableStatusRequestId;
+      const params = new URLSearchParams({ tenant_id: tenantParam });
+      const headers = {};
+      if (editingOrderContext?.orderId && editingOrderContext?.editToken) {
+        params.set('exclude_order_id', editingOrderContext.orderId);
+        headers['X-Edit-Token'] = editingOrderContext.editToken;
+      }
+      try {
+        const res = await fetch(`/api/public/tables/status?${params.toString()}`, { cache: 'no-store', headers });
+        if (!res.ok) throw new Error('table-status unavailable');
+        const data = await res.json();
+        if (!data.success || !Array.isArray(data.busyTables)) throw new Error('invalid table-status response');
+        const busyTables = new Set(data.busyTables.map(value => String(value).trim()));
+        if (requestId === tableStatusRequestId) {
+          customerBusyTables = busyTables;
+          populateTableSelect(customerBusyTables, true);
+        }
+        return busyTables;
+      } catch (_) {
+        if (requestId === tableStatusRequestId) {
+          customerBusyTables = null;
+          populateTableSelect(null, true);
+        }
+        return null;
       }
     }
 
@@ -1346,7 +1383,7 @@
       }
 
       grid.innerHTML = allProducts.map((p) => {
-        const img = p.imageUrl || p.image_url || 'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=500&q=80';
+        const img = safeProductImageUrl(p.imageUrl || p.image_url);
         const catName = categoryLabels[p.category] || p.category;
         const inCartItem = orderCart.find(it => String(it.id) === String(p.id));
         const inCartQty = inCartItem ? inCartItem.qty : 0;
@@ -1354,7 +1391,7 @@
         return `
           <article class="cafe-card">
             <div class="card-img-box">
-              <img src="${img}" alt="${escapeHtml(p.name)}" loading="lazy">
+              <img src="${escapeHtml(img)}" alt="${escapeHtml(p.name)}" loading="lazy">
               ${p.isBestSeller ? '<div class="card-badge-best">⭐ الأكثر مبيعاً</div>' : ''}
             </div>
             <div class="card-info">
@@ -1535,6 +1572,7 @@
       }
       renderCartModalItems();
       document.getElementById('cartModal').classList.add('open');
+      if (currentOrderType === 'dine_in') refreshCustomerTableOptions();
     }
 
     function closeCartModal() {
@@ -1570,9 +1608,12 @@
           tableSelect.required = true;
           if (!tableSelect.value && tableParam) {
             const cleanNum = parseInt(tableParam, 10);
-            if (!isNaN(cleanNum) && cleanNum >= 1 && cleanNum <= 50) tableSelect.value = `طاولة ${cleanNum}`;
+            const tableName = `طاولة ${cleanNum}`;
+            const option = [...tableSelect.options].find(item => item.value === tableName);
+            if (!isNaN(cleanNum) && cleanNum >= 1 && cleanNum <= 50 && option && !option.disabled) tableSelect.value = tableName;
           }
         }
+        if (document.getElementById('cartModal')?.classList.contains('open')) refreshCustomerTableOptions();
       } else {
         if (tabDine) tabDine.classList.remove('active');
         if (tabTake) tabTake.classList.add('active');
@@ -1683,16 +1724,32 @@
         ? 'طلب سفري / تيك أواي'
         : (tableSelect ? tableSelect.value.trim() : '');
 
-      const nameParts = custName.split(/\s+/).filter(Boolean);
-      if (nameParts.length < 2) {
-        showToast('يرجى إدخال الاسم ثنائي (الاسم الأول واسم العائلة) ⚠️');
-        document.getElementById('orderCustName').focus();
-        return;
+      if (custPhone) {
+        const normalizedPhone = custPhone
+          .replace(/[٠-٩]/g, digit => String(digit.charCodeAt(0) - 1632))
+          .replace(/[۰-۹]/g, digit => String(digit.charCodeAt(0) - 1776))
+          .replace(/[^\d+]/g, '')
+          .replace(/^\+20/, '0')
+          .replace(/^0020/, '0')
+          .replace(/^20(?=\d{10}$)/, '0');
+        if (!/^01[0125]\d{8}$/.test(normalizedPhone)) {
+          showToast('يرجى إدخال رقم موبايل مصري صحيح (مثال: 01012345678) ⚠️');
+          document.getElementById('orderCustPhone').focus();
+          return;
+        }
       }
       if (currentOrderType === 'dine_in' && !tableVal) {
         showToast('يرجى اختيار رقم الطاولة ⚠️');
         if (tableSelect) tableSelect.focus();
         return;
+      }
+      if (currentOrderType === 'dine_in') {
+        const busyTables = await refreshCustomerTableOptions();
+        if (busyTables && busyTables.has(tableVal)) {
+          showToast('هذه الطاولة مشغولة الآن، يرجى اختيار طاولة أخرى ⚠️');
+          if (tableSelect) tableSelect.focus();
+          return;
+        }
       }
 
       const grandTotal = getCartGrandTotal();
@@ -1735,6 +1792,7 @@
         if (data.success) {
           const orderId = data.orderId || editingOrderContext?.orderId || '----';
           const token = data.editToken || editingOrderContext?.editToken || '';
+          lastSuccessEditToken = token;
           if (isEditing) {
             const restoredBackup = Array.isArray(preEditCartBackup) ? preEditCartBackup : [];
             editingOrderContext = null;
@@ -1943,7 +2001,9 @@
       if (!activeOrderState || !activeOrderState.orderId) return;
       try {
         const tId = activeOrderState.tenantId || parseInt(tenantParam, 10) || 1;
-        const res = await fetch(`/api/menu/order/${encodeURIComponent(activeOrderState.orderId)}/status?tenant_id=${tId}`);
+        const res = await fetch(`/api/menu/order/${encodeURIComponent(activeOrderState.orderId)}/status?tenant_id=${tId}`, {
+          headers: { 'X-Edit-Token': activeOrderState.editToken || '' }
+        });
         if (res.status === 404) { clearActiveOrderTracking(); return; }
         const data = await res.json();
         if (!data.success) return;
@@ -1977,6 +2037,7 @@
     }
 
     let lastSuccessOrderId = null;
+    let lastSuccessEditToken = '';
     let lastSuccessOrderTotal = 0;
 
     function updateSuccessChangePreview() {
@@ -2008,7 +2069,10 @@
       try {
         const res = await fetch(`/api/menu/order/${encodeURIComponent(lastSuccessOrderId)}/paid-amount`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Edit-Token': lastSuccessEditToken
+          },
           body: JSON.stringify({ tenant_id: parseInt(tenantParam, 10), paidAmount: paid })
         });
         const data = await res.json();
@@ -2110,6 +2174,19 @@
     function escapeHtml(str) {
       if (!str) return '';
       return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function safeProductImageUrl(value) {
+      const fallback = 'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=500&q=80';
+      const raw = String(value || '').trim();
+      if (!raw) return fallback;
+      if (raw.startsWith('/uploads/products/') && !raw.startsWith('//') && !raw.split('/').includes('..')) return raw;
+      try {
+        const parsed = new URL(raw, window.location.origin);
+        return ['http:', 'https:'].includes(parsed.protocol) ? parsed.href : fallback;
+      } catch (_) {
+        return fallback;
+      }
     }
 
     /* ================= RESERVATIONS & CONTACT LOGIC ================= */
@@ -2248,7 +2325,7 @@
         if (data.success && data.reservation) {
           showToast('تم إرسال طلب الحجز للمدير بنجاح ✅');
           showReservationStatusView(data.reservation);
-          startReservationStatusPolling(data.reservation.id);
+          startReservationStatusPolling(data.reservation.statusToken);
         } else {
           showToast(data.error || 'تعذر إتمام الحجز');
           checkAvailableTables();
@@ -2299,11 +2376,11 @@
       }
     }
 
-    function startReservationStatusPolling(resId) {
+    function startReservationStatusPolling(statusToken) {
       if (reservationPollTimer) clearInterval(reservationPollTimer);
       reservationPollTimer = setInterval(async () => {
         try {
-          const res = await fetch(`/api/reservations/status/${resId}?tenant_id=${encodeURIComponent(tenantParam)}`);
+          const res = await fetch(`/api/reservations/status/${encodeURIComponent(statusToken)}?tenant_id=${encodeURIComponent(tenantParam)}`);
           const data = await res.json();
           if (data.success && data.reservation) {
             showReservationStatusView(data.reservation);

@@ -1,6 +1,16 @@
 import crypto from 'crypto';
 
-const SECRET_SALT = 'ASCS_MASTER_LICENSE_SECRET_KEY_2026_ABOSAMIR_SECURE';
+const getSecret = () => {
+  const secret = String(process.env.LICENSE_HMAC_SECRET || '');
+  if (secret.length < 32 || /^(replace|change)[_-]/i.test(secret)) {
+    throw new Error('LICENSE_HMAC_SECRET is required and must be at least 32 characters. Set it in Backend/.env; existing licenses may need re-issuing when it changes.');
+  }
+  return secret;
+};
+
+export function assertLicenseSecret() {
+  getSecret();
+}
 
 /**
  * توليد مفتاح ترخيص لجهاز معين (شهري، ربع سنوي، سنوي، مدى الحياة)
@@ -38,7 +48,7 @@ export function generateLicenseKey(deviceCode, type = 'monthly') {
   }
 
   const payload = `${cleanCode}:${typeCode}:${expDateStr}`;
-  const sig = crypto.createHmac('sha256', SECRET_SALT).update(payload).digest('hex').toUpperCase().slice(0, 8);
+  const sig = crypto.createHmac('sha256', getSecret()).update(payload).digest('hex').toUpperCase().slice(0, 16);
 
   const licenseKey = `ASCS-${typeCode}-${expDateStr}-${sig}`;
   const formattedExp = typeCode === 'LT' ? 'دائم مدى الحياة' : `${expDateStr.slice(0, 4)}/${expDateStr.slice(4, 6)}/${expDateStr.slice(6, 8)}`;
@@ -70,9 +80,9 @@ export function verifyLicenseKey(deviceCode, licenseKey) {
 
     const cleanCode = (deviceCode || '').trim().toUpperCase();
     const payload = `${cleanCode}:${typeCode}:${expDateStr}`;
-    const expectedSig = crypto.createHmac('sha256', SECRET_SALT).update(payload).digest('hex').toUpperCase().slice(0, 8);
+    const expectedSig = crypto.createHmac('sha256', getSecret()).update(payload).digest('hex').toUpperCase().slice(0, 16);
 
-    if (sig !== expectedSig) {
+    if (!/^[A-F0-9]{16}$/.test(sig) || sig !== expectedSig) {
       return { valid: false, error: 'مفتاح التفعيل غير مخصص لهذا الجهاز أو تم التلاعب به' };
     }
 

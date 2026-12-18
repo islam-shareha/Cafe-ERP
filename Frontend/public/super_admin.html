@@ -138,7 +138,7 @@
     <div class="flex flex-wrap items-center gap-2">
       <div id="navUserBadge" style="display: none;" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-light-surface-container-high dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant font-label text-xs">
         <span class="w-2 h-2 rounded-full bg-light-success dark:bg-dark-success"></span>
-        <span><span data-i18n="admin_lbl">المسؤول:</span> <strong id="navUsername">abosamir</strong></span>
+        <span><span data-i18n="admin_lbl">المسؤول:</span> <strong id="navUsername">Super Admin</strong></span>
       </div>
 
       <button id="lang-toggle" type="button" aria-label="تغيير اللغة" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-light-surface-container dark:bg-dark-surface-container border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-label text-xs font-semibold hover:border-light-primary dark:hover:border-dark-primary">
@@ -177,7 +177,7 @@
         <form id="loginForm" onsubmit="handleSuperAdminLogin(event)" class="flex flex-col gap-4">
           <label class="flex flex-col gap-1.5">
             <span class="font-label text-xs font-semibold text-light-on-surface dark:text-dark-on-surface" data-i18n="f_user">اسم المستخدم</span>
-            <input type="text" id="loginUsername" required autocomplete="username" placeholder="abosamir" class="w-full px-4 py-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-body text-sm focus:outline-none focus:border-light-primary dark:focus:border-dark-primary">
+            <input type="text" id="loginUsername" required autocomplete="username" placeholder="اسم المستخدم" class="w-full px-4 py-2.5 rounded-xl bg-light-surface-container-low dark:bg-dark-surface-container-high border border-light-outline-variant dark:border-dark-outline-variant text-light-on-surface dark:text-dark-on-surface font-body text-sm focus:outline-none focus:border-light-primary dark:focus:border-dark-primary">
           </label>
 
           <label class="flex flex-col gap-1.5">
@@ -586,7 +586,7 @@
         });
         if (res.ok) {
           const me = await res.json();
-          if (me && (me.role === 'super_admin' || me.username === 'abosamir')) {
+          if (me && me.role === 'super_admin') {
             showDashboard(me.username);
             loadUsers();
             loadRegisteredDevices();
@@ -611,7 +611,7 @@
       document.getElementById('dashboardSection').style.display = 'flex';
       document.getElementById('navUserBadge').style.display = 'inline-flex';
       document.getElementById('btnLogout').style.display = 'inline-flex';
-      document.getElementById('navUsername').textContent = username || 'abosamir';
+      document.getElementById('navUsername').textContent = username || 'Super Admin';
       setTimeout(() => { if (devicesMap) devicesMap.invalidateSize(); }, 300);
     }
 
@@ -652,7 +652,7 @@
 
     async function logout() {
       try {
-        await fetch('/api/logout', { method: 'POST' });
+        await fetch('/api/logout', { method: 'POST', headers: { 'x-session-id': authToken } });
       } catch (_) {}
       localStorage.removeItem('ascs_super_admin_token');
       authToken = '';

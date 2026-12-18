@@ -26,6 +26,41 @@ class _ProductsViewState extends State<ProductsView> {
   String _activeFilter = 'all';
   bool _uploadingAddImg = false;
 
+  Widget _imagePreview(TextEditingController imageCtrl, {required double width, required double height}) {
+    final url = imageCtrl.text.trim();
+    final placeholder = Container(
+      width: width,
+      height: height,
+      color: kSecondary,
+      alignment: Alignment.center,
+      child: const Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.local_cafe_outlined, color: kMuted, size: 24),
+          SizedBox(height: 3),
+          Text('لا توجد صورة', style: TextStyle(color: kMuted, fontSize: 10, fontWeight: FontWeight.w600)),
+        ],
+      ),
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: url.isEmpty
+          ? placeholder
+          : Image.network(
+              url,
+              width: width,
+              height: height,
+              fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => placeholder,
+            ),
+    );
+  }
+
+  String _hideImageUrl(String message) => message.replaceAll(
+        RegExp(r'(?:https?://\S+|(?:[a-z0-9-]+\.)*cloudinary\.com/\S+)', caseSensitive: false),
+        'رابط الصورة',
+      );
+
   Future<void> _pickAndUploadImage({
     required TextEditingController targetCtrl,
     required ValueChanged<bool> setUploading,
@@ -64,7 +99,7 @@ class _ProductsViewState extends State<ProductsView> {
       onUpdated?.call();
       report('تم رفع الصورة بنجاح!');
     } on ApiException catch (e) {
-      report(e.message, error: true);
+      report(_hideImageUrl(e.message), error: true);
     } catch (_) {
       report('حدث خطأ أثناء رفع الصورة', error: true);
     } finally {
@@ -250,48 +285,34 @@ class _ProductsViewState extends State<ProductsView> {
                     const SizedBox(height: 6),
                     Row(
                       children: [
-                        if (imgCtrl.text.trim().isNotEmpty) ...[
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
-                            child: Image.network(imgCtrl.text.trim(), width: 46, height: 46, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
-                          ),
-                          const SizedBox(width: 8),
-                        ],
+                        _imagePreview(imgCtrl, width: 112, height: 82),
+                        const SizedBox(width: 10),
                         Expanded(
-                          child: TextField(
-                            controller: imgCtrl,
-                            onChanged: (_) => setDState(() {}),
-                            decoration: InputDecoration(
-                              hintText: 'https://...',
-                              prefixIcon: Icon(Icons.image_outlined, color: colors.primary),
-                            ),
+                          child: ElevatedButton.icon(
+                            onPressed: uploadingEditImg
+                                ? null
+                                : () => _pickAndUploadImage(
+                                      targetCtrl: imgCtrl,
+                                      setUploading: (v) {
+                                        if (ctx.mounted) setDState(() => uploadingEditImg = v);
+                                      },
+                                      onStatus: (msg, isErr) {
+                                        if (ctx.mounted) {
+                                          setDState(() {
+                                            uploadStatusMsg = msg;
+                                            uploadStatusError = isErr;
+                                          });
+                                        }
+                                      },
+                                      onUpdated: () {
+                                        if (ctx.mounted) setDState(() {});
+                                      },
+                                    ),
+                            icon: uploadingEditImg
+                                ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: colors.onPrimary))
+                                : const Icon(Icons.cloud_upload_outlined, size: 18),
+                            label: Text(uploadingEditImg ? 'جاري الرفع...' : (imgCtrl.text.trim().isEmpty ? 'رفع صورة' : 'استبدال الصورة')),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        ElevatedButton.icon(
-                          onPressed: uploadingEditImg
-                              ? null
-                              : () => _pickAndUploadImage(
-                                    targetCtrl: imgCtrl,
-                                    setUploading: (v) {
-                                      if (ctx.mounted) setDState(() => uploadingEditImg = v);
-                                    },
-                                    onStatus: (msg, isErr) {
-                                      if (ctx.mounted) {
-                                        setDState(() {
-                                          uploadStatusMsg = msg;
-                                          uploadStatusError = isErr;
-                                        });
-                                      }
-                                    },
-                                    onUpdated: () {
-                                      if (ctx.mounted) setDState(() {});
-                                    },
-                                  ),
-                          icon: uploadingEditImg
-                              ? SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: colors.onPrimary))
-                              : const Icon(Icons.cloud_upload_outlined, size: 18),
-                          label: Text(uploadingEditImg ? 'جاري الرفع...' : 'رفع صورة'),
                         ),
                       ],
                     ),
@@ -457,14 +478,7 @@ class _ProductsViewState extends State<ProductsView> {
                       ),
                       SizedBox(
                         width: 190,
-                        child: TextField(
-                          controller: _imgCtrl,
-                          decoration: const InputDecoration(
-                            hintText: 'رابط الصورة (URL)',
-                            isDense: true,
-                            prefixIcon: Icon(Icons.image_outlined, size: 18),
-                          ),
-                        ),
+                        child: _imagePreview(_imgCtrl, width: 190, height: 66),
                       ),
                       OutlinedButton.icon(
                         onPressed: _uploadingAddImg
@@ -478,13 +492,8 @@ class _ProductsViewState extends State<ProductsView> {
                         icon: _uploadingAddImg
                             ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                             : const Icon(Icons.cloud_upload_outlined, size: 18),
-                        label: Text(_uploadingAddImg ? 'جاري الرفع...' : 'رفع صورة'),
+                        label: Text(_uploadingAddImg ? 'جاري الرفع...' : (_imgCtrl.text.trim().isEmpty ? 'رفع صورة' : 'استبدال الصورة')),
                       ),
-                      if (_imgCtrl.text.trim().isNotEmpty)
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: Image.network(_imgCtrl.text.trim(), width: 42, height: 42, fit: BoxFit.cover, errorBuilder: (_, __, ___) => const SizedBox.shrink()),
-                        ),
                       ElevatedButton.icon(
                         icon: const Icon(Icons.add_shopping_cart_rounded, size: 17),
                         onPressed: _add,

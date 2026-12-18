@@ -64,12 +64,13 @@ class CafeState extends ChangeNotifier {
   List<CategoryMaterialRule> materialRules = [];
   bool materialRulesLoading = false;
 
-  List<String> get tableOptions => [...tables.keys, deliveryTable];
+  List<String> get tableOptions => [...tables.entries.where((e) => e.value != 'busy').map((e) => e.key), deliveryTable];
 
   // ---------------- تحميل أولي ----------------
   Future<void> bootstrap() async {
     await Future.wait([
       loadShift(),
+      loadTableStatus(),
       loadProducts(),
       loadMaterials(),
       loadMaterialRules(),
@@ -533,6 +534,23 @@ class CafeState extends ChangeNotifier {
   double _r2(double v) => double.parse(v.toStringAsFixed(2));
 
   // ---------------- الشيفت ----------------
+  Future<void> loadTableStatus() async {
+    try {
+      final tenantQuery = _api.activeTenantId == null ? '' : '?tenant_id=${_api.activeTenantId}';
+      final res = await _api.get('/api/public/tables/status$tenantQuery');
+      if (res is Map && res['success'] == true && res['busyTables'] is List) {
+        tables.updateAll((_, __) => 'available');
+        for (final rawTable in res['busyTables'] as List) {
+          final tableName = rawTable.toString().trim();
+          if (tables.containsKey(tableName)) tables[tableName] = 'busy';
+        }
+        notifyListeners();
+      }
+    } catch (_) {
+      // Keep the last known table status if the service is temporarily unavailable.
+    }
+  }
+
   Future<void> loadShift() async {
     try {
       final res = await _api.get('/api/shift/current');
@@ -590,9 +608,19 @@ class CafeState extends ChangeNotifier {
         : await _api.post('/api/checkout', body);
     final order = Order.fromJson(d['order'] as Map<String, dynamic>);
 
-    if (table != deliveryTable && table.startsWith('طاولة')) tables[table] = 'busy';
+    // Use the existing status map immediately after a successful checkout.
+    final returnedTable = order.table.trim();
+    final occupiedTable = tables.keys.where((key) =>
+        key == table ||
+        key == returnedTable ||
+        returnedTable.startsWith('$key ') ||
+        table.startsWith('$key ')).firstOrNull;
+    if (occupiedTable != null) {
+      tables[occupiedTable] = 'busy';
+      notifyListeners();
+    }
     closePosTab(activeTabIndex);
-    await Future.wait([loadProducts(), loadMaterials(), loadShift(), loadKitchenOrders(), loadDrafts()]);
+    await Future.wait([loadProducts(), loadMaterials(), loadShift(), loadKitchenOrders(), loadDrafts(), loadTableStatus()]);
     return order;
   }
 
@@ -763,7 +791,7 @@ class CafeState extends ChangeNotifier {
 
   Future<void> deleteOrder(String orderId) async {
     await _api.delete('/api/orders/$orderId');
-    await Future.wait([loadOrders(), loadProducts(), loadMaterials(), loadKitchenOrders()]);
+    await Future.wait([loadOrders(), loadProducts(), loadMaterials(), loadKitchenOrders(), loadTableStatus()]);
   }
 
   Future<Order> updateOrder(
@@ -783,9 +811,11 @@ class CafeState extends ChangeNotifier {
   }
 
   // ---------------- الطاولات ----------------
-  void freeTable(String t) {
+  Future<void> freeTable(String t) async {
+    await _api.post('/api/tables/free', {'table': t});
     tables[t] = 'available';
     notifyListeners();
+    await loadTableStatus();
   }
 
   // ---------------- المطبخ (مرتبط مباشرة بقاعدة البيانات لطلبات الكاشير والمنيو) ----------------
@@ -946,7 +976,7 @@ class CafeState extends ChangeNotifier {
     }
     kitchen.removeWhere((e) => e.id == o.id);
     notifyListeners();
-    await Future.wait([loadProducts(), loadMaterials(), loadKitchenOrders()]);
+    await Future.wait([loadProducts(), loadMaterials(), loadKitchenOrders(), loadTableStatus()]);
   }
 
   // ---------------- التقارير ولوحة التحكم ----------------

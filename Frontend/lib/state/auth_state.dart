@@ -1,5 +1,4 @@
 import 'package:flutter/foundation.dart';
-import '../config.dart';
 import '../models.dart';
 import '../services/api.dart';
 
@@ -17,7 +16,7 @@ class AuthState extends ChangeNotifier {
   }
 
   bool get loggedIn => username != null;
-  bool get isSuperAdmin => role == 'super_admin' || username?.trim().toLowerCase() == AppConfig.mainAdmin;
+  bool get isSuperAdmin => role == 'super_admin';
   bool get isAdmin => role == 'admin' || isSuperAdmin;
   bool get isCashier => role == 'cashier' || role == 'employee';
   bool hasPermission(String key) => isAdmin || permissions.allows(key);
@@ -48,7 +47,7 @@ class AuthState extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// تسجيل الدخول الموحد (يتعرف تلقائياً على الصلاحية: أدمن أو كاشير)
+  /// تسجيل دخول المستخدم
   Future<void> login(String user, String password) async {
     final d = await Api.instance.post(
       '/api/login',

@@ -59,14 +59,23 @@ export function hasPermission(permKey, errorMessage = 'ليس لديك صلاح�
     };
 }
 
+function pruneExpiredSessionCache(cacheMap) {
+    const now = Date.now();
+    for (const [token, session] of cacheMap.entries()) {
+        if (!Number.isFinite(session?.expiresAt) || session.expiresAt <= now) cacheMap.delete(token);
+    }
+}
+
 export async function persistSession(pool, cacheMap, token, sessionData) {
     if (!token || !sessionData) return;
+    pruneExpiredSessionCache(cacheMap);
     const normalized = {
         userId: sessionData.userId,
         user: sessionData.user,
         role: sessionData.role,
         tenantId: sessionData.tenantId || 1,
         activeTenantId: sessionData.activeTenantId || sessionData.tenantId || 1,
+        expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
     };
     cacheMap.set(token, normalized);
     await pool.query(
@@ -89,12 +98,15 @@ export async function persistSession(pool, cacheMap, token, sessionData) {
 }
 
 export async function loadSession(pool, cacheMap, token) {
+    pruneExpiredSessionCache(cacheMap);
     if (!token) return null;
     if (cacheMap.has(token)) {
-        return cacheMap.get(token);
+        const cached = cacheMap.get(token);
+        if (Number.isFinite(cached?.expiresAt) && cached.expiresAt > Date.now()) return cached;
+        cacheMap.delete(token);
     }
     const res = await pool.query(
-        `SELECT token, user_id, username, role, tenant_id, active_tenant_id
+        `SELECT token, user_id, username, role, tenant_id, active_tenant_id, expires_at
          FROM user_sessions
          WHERE token = $1 AND expires_at > NOW()`,
         [token]
@@ -107,7 +119,9 @@ export async function loadSession(pool, cacheMap, token) {
         role: row.role,
         tenantId: row.tenant_id || 1,
         activeTenantId: row.active_tenant_id || row.tenant_id || 1,
+        expiresAt: new Date(row.expires_at).getTime(),
     };
+    if (!Number.isFinite(sess.expiresAt) || sess.expiresAt <= Date.now()) return null;
     cacheMap.set(token, sess);
     return sess;
 }

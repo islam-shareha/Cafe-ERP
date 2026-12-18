@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { initialCafeTables } from '../db.js';
 
 export function registerReservationRoutes(app, { pool, isAuthenticated, isAdmin, parsePositiveInt, normalizePhone }) {
@@ -230,12 +231,12 @@ export function registerReservationRoutes(app, { pool, isAuthenticated, isAdmin,
             const inserted = await client.query(`
                 INSERT INTO table_reservations (
                     tenant_id, table_id, hall_type, reservation_date, reservation_time,
-                    guests_count, customer_name, customer_phone, status
+                    guests_count, customer_name, customer_phone, status, status_token
                 )
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending')
-                RETURNING id, table_id, hall_type, TO_CHAR(reservation_date, 'YYYY-MM-DD') as reservation_date,
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', $9)
+                RETURNING id, status_token as "statusToken", table_id, hall_type, TO_CHAR(reservation_date, 'YYYY-MM-DD') as reservation_date,
                           reservation_time, guests_count, customer_name, customer_phone, status, created_at
-            `, [tenantId, selectedTable.id, hall, dateStr, timeStr, guests, name, phone]);
+            `, [tenantId, selectedTable.id, hall, dateStr, timeStr, guests, name, phone, crypto.randomBytes(16).toString('hex')]);
 
             await client.query('COMMIT');
 
@@ -262,12 +263,12 @@ export function registerReservationRoutes(app, { pool, isAuthenticated, isAdmin,
     });
 
     // متابعة حالة الحجز للعميل (في انتظار التأكيد / مؤكد / مرفوض)
-    app.get('/api/reservations/status/:id', async (req, res) => {
+    app.get('/api/reservations/status/:statusToken', async (req, res) => {
         try {
-            const id = parsePositiveInt(req.params.id);
+            const statusToken = String(req.params.statusToken || '').trim();
             const rawTenant = req.query.tenant_id;
             const tenantId = rawTenant !== undefined && rawTenant !== '' ? parsePositiveInt(rawTenant) : 1;
-            if (!id || !tenantId) return res.status(400).json({ error: 'بيانات الحجز غير صالحة' });
+            if (!/^[a-f0-9]{32}$/i.test(statusToken) || !tenantId) return res.status(400).json({ error: 'بيانات الحجز غير صالحة' });
 
             const q = await pool.query(`
                 SELECT r.id, r.status, r.hall_type,
@@ -276,8 +277,8 @@ export function registerReservationRoutes(app, { pool, isAuthenticated, isAdmin,
                        t.table_number
                 FROM table_reservations r
                 JOIN cafe_tables t ON t.id = r.table_id
-                WHERE r.id = $1 AND r.tenant_id = $2
-            `, [id, tenantId]);
+                WHERE r.status_token = $1 AND r.tenant_id = $2
+            `, [statusToken, tenantId]);
 
             if (q.rows.length === 0) return res.status(404).json({ error: 'الحجز غير موجود' });
             res.json({ success: true, reservation: q.rows[0] });

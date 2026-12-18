@@ -80,12 +80,14 @@ test('persistent session helpers write-through, recover on cold cache, and revok
           role: params[3],
           tenant_id: params[4],
           active_tenant_id: params[5],
+          expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
         });
         return { rows: [], rowCount: 1 };
       }
       if (/SELECT .* FROM user_sessions/i.test(s)) {
         const row = dbRows.get(params[0]);
-        return { rows: row ? [row] : [], rowCount: row ? 1 : 0 };
+        const valid = row && new Date(row.expires_at).getTime() > Date.now();
+        return { rows: valid ? [row] : [], rowCount: valid ? 1 : 0 };
       }
       if (/DELETE FROM user_sessions WHERE token/i.test(s)) {
         dbRows.delete(params[0]);
@@ -110,6 +112,15 @@ test('persistent session helpers write-through, recover on cold cache, and revok
     activeTenantId: 1,
   });
   assert.equal(cache.has('tok-123'), true);
+
+  cache.set('expired-cache', { user: 'old-user', expiresAt: Date.now() - 1 });
+  assert.equal(await loadSession(mockPool, cache, 'expired-cache'), null);
+  assert.equal(cache.has('expired-cache'), false);
+  dbRows.set('expired-db', {
+    token: 'expired-db', user_id: 7, username: 'old-user', role: 'cashier', tenant_id: 1,
+    active_tenant_id: 1, expires_at: new Date(Date.now() - 1000),
+  });
+  assert.equal(await loadSession(mockPool, cache, 'expired-db'), null);
 
   // Simulate server restart clearing RAM cache
   cache.clear();

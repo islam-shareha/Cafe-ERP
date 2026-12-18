@@ -8,12 +8,15 @@ const categoryLabels = <String, String>{
 
 String catLabel(String c) => categoryLabels[c] ?? c;
 String money(num v) => '${v.toStringAsFixed(2)} ج.م';
-String num2(num v) => v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(2);
+String num2(num v) =>
+    v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(2);
 String num3(num v) {
   if (v == v.roundToDouble()) return v.toInt().toString();
   return v.toStringAsFixed(3).replaceFirst(RegExp(r'\.?0+$'), '');
 }
-String shiftLabel(String? t) => t == 'morning' ? 'صباحي' : (t == 'evening' ? 'مسائي' : '—');
+
+String shiftLabel(String? t) =>
+    t == 'morning' ? 'صباحي' : (t == 'evening' ? 'مسائي' : '—');
 
 /// توحيد النص العربي للبحث: حذف التشكيل والتطويل + توحيد الهمزات والتاء المربوطة والألف المقصورة + الأرقام الهندية
 String normalizeText(String t) {
@@ -23,7 +26,8 @@ String normalizeText(String t) {
       .replaceAll(RegExp('[إأآا]'), 'ا')
       .replaceAll('ة', 'ه')
       .replaceAll('ى', 'ي')
-      .replaceAllMapped(RegExp('[\u0660-\u0669]'), (m) => (m[0]!.codeUnitAt(0) - 0x0660).toString())
+      .replaceAllMapped(RegExp('[\u0660-\u0669]'),
+          (m) => (m[0]!.codeUnitAt(0) - 0x0660).toString())
       .replaceAll(RegExp(r'\s+'), ' ')
       .trim();
 }
@@ -37,7 +41,9 @@ double _d(dynamic v) {
 int _i(dynamic v) {
   if (v == null) return 0;
   if (v is num) return v.toInt();
-  return int.tryParse(v.toString()) ?? double.tryParse(v.toString())?.toInt() ?? 0;
+  return int.tryParse(v.toString()) ??
+      double.tryParse(v.toString())?.toInt() ??
+      0;
 }
 
 class Product {
@@ -80,7 +86,8 @@ class Product {
   factory Product.fromJson(Map<String, dynamic> j) {
     final p = _d(j['price']);
     final ws = _d(j['wholesalePrice'] ?? j['wholesale_price']);
-    final wsWs = _d(j['wholesaleOfWholesalePrice'] ?? j['wholesale_of_wholesale_price']);
+    final wsWs =
+        _d(j['wholesaleOfWholesalePrice'] ?? j['wholesale_of_wholesale_price']);
     final stockVal = _i(j['stock']);
     return Product(
       id: _i(j['id']),
@@ -91,11 +98,19 @@ class Product {
       wholesaleOfWholesalePrice: wsWs > 0 ? wsWs : p * 0.75,
       barcode: j['barcode']?.toString(),
       manufacturer: (j['manufacturer'] ?? '').toString(),
-      manufacturerCode: (j['manufacturerCode'] ?? j['manufacturer_code'] ?? '').toString(),
+      manufacturerCode:
+          (j['manufacturerCode'] ?? j['manufacturer_code'] ?? '').toString(),
       categoryCode: (j['categoryCode'] ?? j['category_code'] ?? '').toString(),
-      minAlert: j['minAlert'] != null || j['min_alert'] != null ? _i(j['minAlert'] ?? j['min_alert']) : 5,
-      mainWarehouseId: j['mainWarehouseId'] != null || j['main_warehouse_id'] != null ? _i(j['mainWarehouseId'] ?? j['main_warehouse_id']) : null,
-      mainWarehouseStock: j['mainWarehouseStock'] != null ? _i(j['mainWarehouseStock']) : stockVal,
+      minAlert: j['minAlert'] != null || j['min_alert'] != null
+          ? _i(j['minAlert'] ?? j['min_alert'])
+          : 5,
+      mainWarehouseId:
+          j['mainWarehouseId'] != null || j['main_warehouse_id'] != null
+              ? _i(j['mainWarehouseId'] ?? j['main_warehouse_id'])
+              : null,
+      mainWarehouseStock: j['mainWarehouseStock'] != null
+          ? _i(j['mainWarehouseStock'])
+          : stockVal,
       category: (j['category'] ?? '').toString(),
       stock: stockVal,
       imageUrl: (j['image_url'] ?? j['imageUrl'] ?? '').toString(),
@@ -105,9 +120,13 @@ class Product {
   double priceForTier(String tier) {
     switch (tier) {
       case 'WHOLESALE':
-        return costPrice > 0 ? costPrice : (wholesalePrice > 0 ? wholesalePrice : price);
+        return costPrice > 0
+            ? costPrice
+            : (wholesalePrice > 0 ? wholesalePrice : price);
       case 'WHOLESALE_OF_WHOLESALE':
-        return wholesaleOfWholesalePrice > 0 ? wholesaleOfWholesalePrice : (wholesalePrice > 0 ? wholesalePrice : price);
+        return wholesaleOfWholesalePrice > 0
+            ? wholesaleOfWholesalePrice
+            : (wholesalePrice > 0 ? wholesalePrice : price);
       default:
         return price;
     }
@@ -119,7 +138,8 @@ class Product {
 
   bool matches(String q) {
     if (q.isEmpty) return true;
-    final hay = normalizeText('$name ${catLabel(category)} ${barcode ?? ''} $manufacturer');
+    final hay = normalizeText(
+        '$name ${catLabel(category)} ${barcode ?? ''} $manufacturer');
     return q.split(' ').every((tok) => hay.contains(tok));
   }
 }
@@ -153,7 +173,8 @@ class OrderItem {
     this.itemDiscount = 0.0,
   });
 
-  factory OrderItem.fromProduct(Product p, {String priceType = 'RETAIL'}) => OrderItem(
+  factory OrderItem.fromProduct(Product p, {String priceType = 'RETAIL'}) =>
+      OrderItem(
         id: p.id,
         name: p.name,
         price: p.priceForTier(priceType),
@@ -173,12 +194,16 @@ class OrderItem {
         qty: _i(j['qty']) <= 0 ? 1 : _i(j['qty']),
         note: (j['note'] ?? '').toString(),
         priceType: (j['priceType'] ?? j['price_type'] ?? 'RETAIL').toString(),
-        useCustomPrice: j['useCustomPrice'] == true || j['use_custom_price'] == true,
+        useCustomPrice:
+            j['useCustomPrice'] == true || j['use_custom_price'] == true,
         customPrice: j['customPrice'] != null ? _d(j['customPrice']) : null,
         itemDiscount: _d(j['itemDiscount'] ?? j['item_discount']),
       );
 
-  double get effectiveUnitPrice => ((useCustomPrice && customPrice != null ? customPrice! : price) - itemDiscount).clamp(0.0, double.infinity);
+  double get effectiveUnitPrice =>
+      ((useCustomPrice && customPrice != null ? customPrice! : price) -
+              itemDiscount)
+          .clamp(0.0, double.infinity);
   double get totalCost => costPrice * qty;
   double get totalRevenue => effectiveUnitPrice * qty;
   double get totalProfit => (effectiveUnitPrice - costPrice) * qty;
@@ -256,8 +281,10 @@ class Order {
   }) : paidAmount = paidAmount ?? total;
 
   double get netDue => (total - returnedAmount).clamp(0.0, double.infinity);
-  double get remainingAmount => isPaid ? 0.0 : (netDue - paidAmount).clamp(0.0, double.infinity);
-  bool get isCredit => paymentType == 'آجل' || paymentType.toUpperCase() == 'CREDIT';
+  double get remainingAmount =>
+      isPaid ? 0.0 : (netDue - paidAmount).clamp(0.0, double.infinity);
+  bool get isCredit =>
+      paymentType == 'آجل' || paymentType.toUpperCase() == 'CREDIT';
   bool get canEditBeforeAccept => kitchenStatus == 'pending';
 
   factory Order.fromJson(Map<String, dynamic> j) {
@@ -271,29 +298,43 @@ class Order {
       table: (j['table'] ?? j['table_name'] ?? '').toString(),
       time: (j['time'] ?? j['time_str'] ?? '').toString(),
       paymentType: (j['paymentType'] ?? j['payment_type'] ?? 'كاش').toString(),
-      items: ((j['items'] ?? []) as List).map((e) => OrderItem.fromJson(e as Map<String, dynamic>)).toList(),
+      items: ((j['items'] ?? []) as List)
+          .map((e) => OrderItem.fromJson(e as Map<String, dynamic>))
+          .toList(),
       subtotal: _d(j['subtotal']),
       discountAmount: _d(j['discountAmount'] ?? j['discount_amount']),
       discountValue: _d(j['discountValue'] ?? j['discount_value']),
-      discountType: (j['discountType'] ?? j['discount_type'] ?? 'percent').toString(),
-      taxRate: j['taxRate'] != null || j['tax_rate'] != null ? _d(j['taxRate'] ?? j['tax_rate']) : 0.10,
+      discountType:
+          (j['discountType'] ?? j['discount_type'] ?? 'percent').toString(),
+      taxRate: j['taxRate'] != null || j['tax_rate'] != null
+          ? _d(j['taxRate'] ?? j['tax_rate'])
+          : 0.10,
       tax: _d(j['tax']),
       total: totalVal,
       returnedAmount: _d(j['returnedAmount'] ?? j['returned_amount']),
       paidAmount: paidVal,
       isPaid: isPaidVal,
       dueDate: j['dueDate']?.toString() ?? j['due_date']?.toString(),
-      customerName: j['customerName']?.toString() ?? j['customer_name']?.toString(),
-      customerPhone: j['customerPhone']?.toString() ?? j['customer_phone']?.toString(),
+      customerName:
+          j['customerName']?.toString() ?? j['customer_name']?.toString(),
+      customerPhone:
+          j['customerPhone']?.toString() ?? j['customer_phone']?.toString(),
       priceType: (j['priceType'] ?? j['price_type'] ?? 'RETAIL').toString(),
-      date: DateTime.tryParse((j['dateFull'] ?? j['date_full'] ?? '').toString())?.toLocal() ?? DateTime.now(),
+      date:
+          DateTime.tryParse((j['dateFull'] ?? j['date_full'] ?? '').toString())
+                  ?.toLocal() ??
+              DateTime.now(),
       shiftType: j['shiftType'] as String? ?? j['shift_type'] as String?,
-      employeeName: j['employeeName'] as String? ?? j['employee_name'] as String?,
-      shiftOrderNumber: j['shiftOrderNumber'] == null && j['shift_order_number'] == null
-          ? null
-          : _i(j['shiftOrderNumber'] ?? j['shift_order_number']),
-      kitchenStatus: (j['kitchenStatus'] ?? j['kitchen_status'] ?? 'pending').toString(),
-      baristaName: j['baristaName']?.toString() ?? j['barista_name']?.toString(),
+      employeeName:
+          j['employeeName'] as String? ?? j['employee_name'] as String?,
+      shiftOrderNumber:
+          j['shiftOrderNumber'] == null && j['shift_order_number'] == null
+              ? null
+              : _i(j['shiftOrderNumber'] ?? j['shift_order_number']),
+      kitchenStatus:
+          (j['kitchenStatus'] ?? j['kitchen_status'] ?? 'pending').toString(),
+      baristaName:
+          j['baristaName']?.toString() ?? j['barista_name']?.toString(),
     );
   }
 }
@@ -303,12 +344,18 @@ class Shift {
   final String employeeName;
   final DateTime startTime;
   final int orderCounter;
-  Shift({required this.shiftType, required this.employeeName, required this.startTime, required this.orderCounter});
+  Shift(
+      {required this.shiftType,
+      required this.employeeName,
+      required this.startTime,
+      required this.orderCounter});
 
   factory Shift.fromJson(Map<String, dynamic> j) => Shift(
         shiftType: (j['shiftType'] ?? '').toString(),
         employeeName: (j['employeeName'] ?? '').toString(),
-        startTime: DateTime.tryParse((j['startTime'] ?? '').toString())?.toLocal() ?? DateTime.now(),
+        startTime:
+            DateTime.tryParse((j['startTime'] ?? '').toString())?.toLocal() ??
+                DateTime.now(),
         orderCounter: _i(j['orderCounter']),
       );
 }
@@ -387,12 +434,14 @@ class UserPermissions {
       );
 
   factory UserPermissions.fromJson(dynamic raw, {String role = 'cashier'}) {
-    if (role == 'admin' || role == 'super_admin') return UserPermissions.allTrue();
+    if (role == 'admin' || role == 'super_admin')
+      return UserPermissions.allTrue();
     final map = raw is Map ? raw : const {};
     return UserPermissions(
       canViewReports: map['canViewReports'] == true,
       canManageWarehouse: map['canManageWarehouse'] == true,
-      canManageWarehouses: map['canManageWarehouses'] == true || map['canManageWarehouse'] == true,
+      canManageWarehouses: map['canManageWarehouses'] == true ||
+          map['canManageWarehouse'] == true,
       canProcessReturns: map['canProcessReturns'] == true,
       canGiveDiscount: map['canGiveDiscount'] != false,
       canManageBudget: map['canManageBudget'] == true,
@@ -458,7 +507,8 @@ class UserPermissions {
       canGiveDiscount: canGiveDiscount ?? this.canGiveDiscount,
       canManageBudget: canManageBudget ?? this.canManageBudget,
       canManagePayroll: canManagePayroll ?? this.canManagePayroll,
-      canViewTradersAndSuppliers: canViewTradersAndSuppliers ?? this.canViewTradersAndSuppliers,
+      canViewTradersAndSuppliers:
+          canViewTradersAndSuppliers ?? this.canViewTradersAndSuppliers,
       canViewPurchases: canViewPurchases ?? this.canViewPurchases,
     );
   }
@@ -470,6 +520,7 @@ class AppUser {
   final String username;
   final String role;
   final String? phone;
+  final String? email;
   final int? tenantId;
   final String? tenantName;
   final bool isActive;
@@ -480,6 +531,7 @@ class AppUser {
     required this.username,
     required this.role,
     this.phone,
+    this.email,
     this.tenantId,
     this.tenantName,
     this.isActive = true,
@@ -493,6 +545,7 @@ class AppUser {
       username: (j['username'] ?? '').toString(),
       role: r,
       phone: j['phone'] as String?,
+      email: j['email'] as String?,
       tenantId: j['tenant_id'] == null ? null : _i(j['tenant_id']),
       tenantName: j['tenant_name'] as String?,
       isActive: j['is_active'] != false && j['isActive'] != false,
@@ -500,7 +553,7 @@ class AppUser {
     );
   }
 
-  bool get isSuperAdmin => role == 'super_admin' || username == AppConfig.mainAdmin;
+  bool get isSuperAdmin => role == 'super_admin';
   bool get isAdmin => role == 'admin' || isSuperAdmin;
   bool get isCashier => role == 'cashier' || role == 'employee';
 
@@ -509,8 +562,6 @@ class AppUser {
     if (role == 'admin') return '🛡️ أدمن فرع (Admin)';
     return '💼 كاشير (Cashier)';
   }
-
-  bool get isMainAdmin => username == AppConfig.mainAdmin;
 }
 
 class KitchenOrder {
@@ -536,16 +587,21 @@ class KitchenOrder {
   });
 
   bool get isAccepted => kitchenStatus == 'accepted';
-  double get changeAmount => paidAmount > total && total > 0 ? paidAmount - total : 0.0;
+  double get changeAmount =>
+      paidAmount > total && total > 0 ? paidAmount - total : 0.0;
 
   factory KitchenOrder.fromJson(Map<String, dynamic> j) => KitchenOrder(
         id: (j['id'] ?? '').toString(),
         table: (j['table'] ?? '').toString(),
         paymentType: (j['paymentType'] ?? 'كاش').toString(),
-        items: ((j['items'] ?? []) as List).map((e) => OrderItem.fromJson(e as Map<String, dynamic>)).toList(),
+        items: ((j['items'] ?? []) as List)
+            .map((e) => OrderItem.fromJson(e as Map<String, dynamic>))
+            .toList(),
         time: (j['time'] ?? '').toString(),
-        kitchenStatus: (j['kitchenStatus'] ?? j['kitchen_status'] ?? 'pending').toString(),
-        baristaName: j['baristaName']?.toString() ?? j['barista_name']?.toString(),
+        kitchenStatus:
+            (j['kitchenStatus'] ?? j['kitchen_status'] ?? 'pending').toString(),
+        baristaName:
+            j['baristaName']?.toString() ?? j['barista_name']?.toString(),
         total: _d(j['total']),
         paidAmount: _d(j['paidAmount'] ?? j['paid_amount']),
       );
@@ -640,11 +696,13 @@ class CategoryMaterialRule {
     required this.quantityPerUnit,
   });
 
-  factory CategoryMaterialRule.fromJson(Map<String, dynamic> j) => CategoryMaterialRule(
+  factory CategoryMaterialRule.fromJson(Map<String, dynamic> j) =>
+      CategoryMaterialRule(
         id: _i(j['id']),
         category: (j['category'] ?? '').toString(),
         materialId: _i(j['material_id'] ?? j['materialId']),
-        materialName: (j['material_name'] ?? j['materialName'] ?? '').toString(),
+        materialName:
+            (j['material_name'] ?? j['materialName'] ?? '').toString(),
         unit: (j['unit'] ?? '').toString(),
         quantityPerUnit: _d(j['quantity_per_unit'] ?? j['quantityPerUnit']),
       );
@@ -692,10 +750,14 @@ class StaffMember {
         role: (j['role'] ?? 'باريستا').toString(),
         phone: (j['phone'] ?? '').toString(),
         nationalId: (j['nationalId'] ?? j['national_id'] ?? '').toString(),
-        fingerprintId: (j['fingerprintId'] ?? j['fingerprint_id'] ?? '').toString(),
+        fingerprintId:
+            (j['fingerprintId'] ?? j['fingerprint_id'] ?? '').toString(),
         salary: _d(j['salary']),
-        salaryType: (j['salaryType'] ?? j['salary_type'] ?? 'monthly').toString(),
-        shiftPreference: (j['shiftPreference'] ?? j['shift_preference'] ?? 'morning').toString(),
+        salaryType:
+            (j['salaryType'] ?? j['salary_type'] ?? 'monthly').toString(),
+        shiftPreference:
+            (j['shiftPreference'] ?? j['shift_preference'] ?? 'morning')
+                .toString(),
         hireDate: (j['hireDate'] ?? j['hire_date'] ?? '').toString(),
         status: (j['status'] ?? 'active').toString(),
         notes: (j['notes'] ?? '').toString(),
@@ -708,7 +770,11 @@ class StaffMember {
   bool get isOnLeave => status == 'on_leave';
   bool get isInactive => status == 'inactive';
 
-  double get netPayable => salary - currentMonthAdvances + currentMonthBonuses - currentMonthDeductions;
+  double get netPayable =>
+      salary -
+      currentMonthAdvances +
+      currentMonthBonuses -
+      currentMonthDeductions;
 
   String get salaryTypeDisplay {
     switch (salaryType) {
@@ -776,7 +842,8 @@ class AttendanceRecord {
         id: _i(j['id']),
         staffId: j['staffId'] != null ? _i(j['staffId']) : null,
         staffName: (j['staffName'] ?? j['staff_name'] ?? 'موظف').toString(),
-        fingerprintId: (j['fingerprintId'] ?? j['fingerprint_id'] ?? '').toString(),
+        fingerprintId:
+            (j['fingerprintId'] ?? j['fingerprint_id'] ?? '').toString(),
         workDate: (j['workDate'] ?? j['work_date'] ?? '').toString(),
         checkIn: j['checkIn']?.toString() ?? j['check_in']?.toString(),
         checkOut: j['checkOut']?.toString() ?? j['check_out']?.toString(),
@@ -812,7 +879,8 @@ class FingerprintDeviceConfig {
     this.admsUrl = '',
   });
 
-  factory FingerprintDeviceConfig.fromJson(Map<String, dynamic> j) => FingerprintDeviceConfig(
+  factory FingerprintDeviceConfig.fromJson(Map<String, dynamic> j) =>
+      FingerprintDeviceConfig(
         deviceName: (j['deviceName'] ?? 'جهاز البصمة الرئيسي').toString(),
         brand: (j['brand'] ?? 'ZKTeco').toString(),
         ipAddress: (j['ipAddress'] ?? '').toString(),
@@ -896,7 +964,9 @@ class CustomerReview {
         customerName: (j['customer_name'] ?? '').toString(),
         rating: _i(j['rating']),
         comment: (j['comment'] ?? '').toString(),
-        createdAt: DateTime.tryParse((j['created_at'] ?? '').toString())?.toLocal() ?? DateTime.now(),
+        createdAt:
+            DateTime.tryParse((j['created_at'] ?? '').toString())?.toLocal() ??
+                DateTime.now(),
       );
 
   String get starsDisplay => '★' * rating + '☆' * (5 - rating);
@@ -943,7 +1013,8 @@ class SalesDecision {
   });
 
   factory SalesDecision.fromJson(Map<String, dynamic> j) {
-    final metrics = (j['metrics'] as Map?)?.cast<String, dynamic>() ?? const <String, dynamic>{};
+    final metrics = (j['metrics'] as Map?)?.cast<String, dynamic>() ??
+        const <String, dynamic>{};
     return SalesDecision(
       id: (j['id'] ?? '').toString(),
       type: (j['type'] ?? '').toString(),
@@ -958,7 +1029,8 @@ class SalesDecision {
       reviewCount: _i(metrics['reviewCount']),
       salesQty: _i(metrics['salesQty']),
       revenue: _d(metrics['revenue']),
-      profitMargin: metrics['profitMargin'] != null ? _d(metrics['profitMargin']) : null,
+      profitMargin:
+          metrics['profitMargin'] != null ? _d(metrics['profitMargin']) : null,
     );
   }
 }
@@ -982,7 +1054,8 @@ class SalesDecisionsBundle {
   });
 
   factory SalesDecisionsBundle.fromJson(Map<String, dynamic> j) {
-    final summary = (j['summary'] as Map?)?.cast<String, dynamic>() ?? const <String, dynamic>{};
+    final summary = (j['summary'] as Map?)?.cast<String, dynamic>() ??
+        const <String, dynamic>{};
     final rawList = (j['decisions'] as List?) ?? const [];
     return SalesDecisionsBundle(
       totalDecisions: _i(summary['totalDecisions']),
@@ -1055,10 +1128,17 @@ class FeedbackAnalytics {
       neutralPercent: _i(sentiment['neutralPercent']),
       negativePercent: _i(sentiment['negativePercent']),
       stars: starsMap,
-      topRatedProducts: ((j['topRatedProducts'] as List?) ?? []).cast<Map<String, dynamic>>(),
-      lowRatedProducts: ((j['lowRatedProducts'] as List?) ?? []).cast<Map<String, dynamic>>(),
-      salesDecisions: rawDecisions is Map ? SalesDecisionsBundle.fromJson(Map<String, dynamic>.from(rawDecisions)) : null,
-      reviews: ((j['reviews'] as List?) ?? []).map((e) => CustomerReview.fromJson(e as Map<String, dynamic>)).toList(),
+      topRatedProducts:
+          ((j['topRatedProducts'] as List?) ?? []).cast<Map<String, dynamic>>(),
+      lowRatedProducts:
+          ((j['lowRatedProducts'] as List?) ?? []).cast<Map<String, dynamic>>(),
+      salesDecisions: rawDecisions is Map
+          ? SalesDecisionsBundle.fromJson(
+              Map<String, dynamic>.from(rawDecisions))
+          : null,
+      reviews: ((j['reviews'] as List?) ?? [])
+          .map((e) => CustomerReview.fromJson(e as Map<String, dynamic>))
+          .toList(),
     );
   }
 }
@@ -1103,11 +1183,13 @@ class PosTabSession {
 
   double get discountAmount {
     if (discountValue <= 0 || subtotal <= 0) return 0.0;
-    if (discountIsPercent) return subtotal * (discountValue.clamp(0.0, 100.0) / 100.0);
+    if (discountIsPercent)
+      return subtotal * (discountValue.clamp(0.0, 100.0) / 100.0);
     return discountValue.clamp(0.0, subtotal);
   }
 
-  double get afterDiscount => (subtotal - discountAmount).clamp(0.0, double.infinity);
+  double get afterDiscount =>
+      (subtotal - discountAmount).clamp(0.0, double.infinity);
   double get tax => taxEnabled ? afterDiscount * taxRate : 0.0;
   double get total => afterDiscount + tax;
 }
@@ -1144,10 +1226,14 @@ class OrderDraft {
         paymentType: (j['paymentType'] ?? 'كاش').toString(),
         discountValue: _d(j['discountValue']),
         discountIsPercent: j['discountIsPercent'] != false,
-        items: ((j['items'] ?? []) as List).map((e) => OrderItem.fromJson(Map<String, dynamic>.from(e as Map))).toList(),
+        items: ((j['items'] ?? []) as List)
+            .map((e) => OrderItem.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList(),
         notes: (j['notes'] ?? '').toString(),
         username: (j['username'] ?? '').toString(),
-        updatedAt: DateTime.tryParse((j['updatedAt'] ?? '').toString())?.toLocal() ?? DateTime.now(),
+        updatedAt:
+            DateTime.tryParse((j['updatedAt'] ?? '').toString())?.toLocal() ??
+                DateTime.now(),
       );
 }
 
@@ -1198,7 +1284,9 @@ class OrderReturn {
         reason: (j['reason'] ?? '').toString(),
         notes: (j['notes'] ?? '').toString(),
         processedBy: (j['processedBy'] ?? '').toString(),
-        returnDate: DateTime.tryParse((j['returnDate'] ?? '').toString())?.toLocal() ?? DateTime.now(),
+        returnDate:
+            DateTime.tryParse((j['returnDate'] ?? '').toString())?.toLocal() ??
+                DateTime.now(),
       );
 }
 
@@ -1295,7 +1383,9 @@ class BudgetEntry {
         amount: _d(j['amount']),
         category: (j['category'] ?? '').toString(),
         description: (j['description'] ?? '').toString(),
-        entryDate: DateTime.tryParse((j['entryDate'] ?? '').toString())?.toLocal() ?? DateTime.now(),
+        entryDate:
+            DateTime.tryParse((j['entryDate'] ?? '').toString())?.toLocal() ??
+                DateTime.now(),
         createdBy: (j['createdBy'] ?? '').toString(),
       );
 }
@@ -1320,7 +1410,8 @@ class CashFlowItem {
         category: (j['category'] ?? '').toString(),
         description: (j['description'] ?? '').toString(),
         amount: _d(j['amount']),
-        date: DateTime.tryParse((j['date'] ?? '').toString())?.toLocal() ?? DateTime.now(),
+        date: DateTime.tryParse((j['date'] ?? '').toString())?.toLocal() ??
+            DateTime.now(),
       );
 }
 
@@ -1351,7 +1442,8 @@ class PayrollCycleSummary {
     required this.isSettled,
   });
 
-  factory PayrollCycleSummary.fromJson(Map<String, dynamic> j) => PayrollCycleSummary(
+  factory PayrollCycleSummary.fromJson(Map<String, dynamic> j) =>
+      PayrollCycleSummary(
         year: _i(j['year']),
         month: _i(j['month']),
         baseSalary: _d(j['baseSalary']),
@@ -1425,7 +1517,8 @@ class PurchaseInvoiceItem {
     required this.totalCost,
   });
 
-  factory PurchaseInvoiceItem.fromJson(Map<String, dynamic> j) => PurchaseInvoiceItem(
+  factory PurchaseInvoiceItem.fromJson(Map<String, dynamic> j) =>
+      PurchaseInvoiceItem(
         id: _i(j['id']),
         materialId: j['materialId'] == null ? null : _i(j['materialId']),
         productCode: j['productCode'] == null ? null : _i(j['productCode']),
@@ -1478,8 +1571,14 @@ class PurchaseInvoice {
         isPaid: j['isPaid'] == true,
         dueDate: (j['dueDate'] ?? '').toString(),
         notes: (j['notes'] ?? '').toString(),
-        transactionDate: DateTime.tryParse((j['transactionDate'] ?? '').toString())?.toLocal() ?? DateTime.now(),
-        items: ((j['items'] ?? []) as List).map((e) => PurchaseInvoiceItem.fromJson(Map<String, dynamic>.from(e as Map))).toList(),
+        transactionDate:
+            DateTime.tryParse((j['transactionDate'] ?? '').toString())
+                    ?.toLocal() ??
+                DateTime.now(),
+        items: ((j['items'] ?? []) as List)
+            .map((e) => PurchaseInvoiceItem.fromJson(
+                Map<String, dynamic>.from(e as Map)))
+            .toList(),
       );
 }
 
@@ -1517,7 +1616,8 @@ class SupplierReturn {
   factory SupplierReturn.fromJson(Map<String, dynamic> j) => SupplierReturn(
         id: _i(j['id']),
         supplierId: _i(j['supplierId']),
-        originalInvoiceId: j['originalInvoiceId'] == null ? null : _i(j['originalInvoiceId']),
+        originalInvoiceId:
+            j['originalInvoiceId'] == null ? null : _i(j['originalInvoiceId']),
         productCode: j['productCode'] == null ? null : _i(j['productCode']),
         materialId: j['materialId'] == null ? null : _i(j['materialId']),
         itemName: (j['itemName'] ?? '').toString(),
@@ -1527,7 +1627,9 @@ class SupplierReturn {
         status: (j['status'] ?? 'PENDING').toString(),
         resolutionType: j['resolutionType']?.toString(),
         reason: (j['reason'] ?? '').toString(),
-        returnDate: DateTime.tryParse((j['returnDate'] ?? '').toString())?.toLocal() ?? DateTime.now(),
+        returnDate:
+            DateTime.tryParse((j['returnDate'] ?? '').toString())?.toLocal() ??
+                DateTime.now(),
       );
 }
 
@@ -1583,7 +1685,8 @@ class WarehouseStockItem {
     this.rejectedSupplierReturns = 0,
   });
 
-  factory WarehouseStockItem.fromJson(Map<String, dynamic> j) => WarehouseStockItem(
+  factory WarehouseStockItem.fromJson(Map<String, dynamic> j) =>
+      WarehouseStockItem(
         warehouseId: _i(j['warehouseId']),
         warehouseName: (j['warehouseName'] ?? '').toString(),
         productCode: _i(j['productCode']),
@@ -1654,7 +1757,8 @@ class TraderTransactionItem {
     this.itemDiscount = 0,
   });
 
-  factory TraderTransactionItem.fromJson(Map<String, dynamic> j) => TraderTransactionItem(
+  factory TraderTransactionItem.fromJson(Map<String, dynamic> j) =>
+      TraderTransactionItem(
         id: _i(j['id']),
         productCode: _i(j['productCode']),
         productName: (j['productName'] ?? '').toString(),
@@ -1695,11 +1799,15 @@ class TraderTransaction {
     this.items = const [],
   });
 
-  factory TraderTransaction.fromJson(Map<String, dynamic> j) => TraderTransaction(
+  factory TraderTransaction.fromJson(Map<String, dynamic> j) =>
+      TraderTransaction(
         id: _i(j['id']),
         traderId: _i(j['traderId']),
         traderName: (j['traderName'] ?? '').toString(),
-        transactionDate: DateTime.tryParse((j['transactionDate'] ?? '').toString())?.toLocal() ?? DateTime.now(),
+        transactionDate:
+            DateTime.tryParse((j['transactionDate'] ?? '').toString())
+                    ?.toLocal() ??
+                DateTime.now(),
         dueDate: (j['dueDate'] ?? '').toString(),
         amountDue: _d(j['amountDue']),
         amountPaid: _d(j['amountPaid']),
@@ -1707,7 +1815,10 @@ class TraderTransaction {
         discount: _d(j['discount']),
         isPaid: j['isPaid'] == true,
         salespersonName: (j['salespersonName'] ?? '').toString(),
-        items: ((j['items'] ?? []) as List).map((e) => TraderTransactionItem.fromJson(Map<String, dynamic>.from(e as Map))).toList(),
+        items: ((j['items'] ?? []) as List)
+            .map((e) => TraderTransactionItem.fromJson(
+                Map<String, dynamic>.from(e as Map)))
+            .toList(),
       );
 }
 
@@ -1746,7 +1857,9 @@ class ReturnedItem {
         destination: j['destination']?.toString(),
         processed: j['processed'] == true,
         reason: (j['reason'] ?? '').toString(),
-        createdAt: DateTime.tryParse((j['createdAt'] ?? '').toString())?.toLocal() ?? DateTime.now(),
+        createdAt:
+            DateTime.tryParse((j['createdAt'] ?? '').toString())?.toLocal() ??
+                DateTime.now(),
       );
 }
 
@@ -1779,7 +1892,8 @@ class DashboardTodayStats {
     this.unprocessedReturnsCount = 0,
   });
 
-  factory DashboardTodayStats.fromJson(Map<String, dynamic> j) => DashboardTodayStats(
+  factory DashboardTodayStats.fromJson(Map<String, dynamic> j) =>
+      DashboardTodayStats(
         invoicesCount: _i(j['invoicesCount']),
         todaySales: _d(j['todaySales']),
         todayProfit: _d(j['todayProfit']),

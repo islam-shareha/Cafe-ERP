@@ -441,8 +441,22 @@ class _OrderPanelState extends State<_OrderPanel> {
       snack(context, context.tr('يجب بدء الشيفت أولاً قبل تسجيل أي فاتورة', 'Start a shift before creating an invoice'), error: true);
       return showShiftDialog(context);
     }
-    final saved = await showReceiptDialog(context, table: _table, payment: _pay);
-    if (saved == true) {
+    final unavailableMessage = context.tr('لا توجد طاولات متاحة الآن', 'No tables are available right now');
+    final becameBusyMessage = context.tr('الطاولة التي اخترتها مشغولة الآن. اختر طاولة أخرى.', 'That table is now busy. Choose another table.');
+    await s.loadTableStatus();
+    if (!mounted) return;
+    if (_table != CafeState.deliveryTable && !s.tableOptions.contains(_table)) {
+      final nextTable = s.tables.entries.where((entry) => entry.value != 'busy').map((entry) => entry.key).firstOrNull;
+      if (nextTable == null) {
+        return snack(context, unavailableMessage, error: true);
+      }
+      setState(() => _table = nextTable);
+      snack(context, becameBusyMessage, error: true);
+      return;
+    }
+    final selectedTable = _table;
+    final saved = await showReceiptDialog(context, table: selectedTable, payment: _pay);
+    if (saved == true && mounted) {
       _cash.clear();
       _discountCtrl.clear();
     }
@@ -524,6 +538,7 @@ class _OrderPanelState extends State<_OrderPanel> {
           DropdownButtonFormField<String>(
             value: s.tableOptions.contains(_table) ? _table : (s.tableOptions.isNotEmpty ? s.tableOptions.first : null),
             items: [for (final t in s.tableOptions) DropdownMenuItem(value: t, child: Text(t))],
+            onTap: () => s.loadTableStatus(),
             onChanged: (v) {
               if (v != null) setState(() => _table = v);
             },

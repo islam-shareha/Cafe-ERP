@@ -10,12 +10,14 @@ import bcrypt from 'bcryptjs';
 import session from 'express-session';
 import crypto from 'crypto';
 import cors from 'cors';
+import { rateLimit } from 'express-rate-limit';
+import nodemailer from 'nodemailer';
 import dotenv from 'dotenv';
 import multer from 'multer';
 import sharp from 'sharp';
 import { v2 as cloudinary } from 'cloudinary';
 import pool, { initDb, initialProducts, DRINK_CATEGORIES } from './db.js';
-import { generateLicenseKey, verifyLicenseKey } from './license_service.js';
+import { generateLicenseKey, verifyLicenseKey, assertLicenseSecret } from './license_service.js';
 import { generateSalesDecisions } from './sales_decisions.js';
 import { registerReservationRoutes } from './modules/reservations.js';
 import {
@@ -28,10 +30,12 @@ import {
     updateSessionTenant,
 } from './modules/auth_permissions.js';
 import { saveLocalProductImage } from './modules/local_uploads.js';
+import { getLoginLock, recordFailedLogin, clearLoginFailures, formatLoginLockMessage, loginLockRemainingMs } from './modules/login_security.js';
+import { isSmtpConfigured, requestPasswordReset, completePasswordReset } from './modules/password_reset.js';
 import { createBudgetRouter, getBudgetReportData, getCashFlowDetailsData, parseDateRange } from './modules/budget.js';
 import { normalizeCycle, validatePayrollPayment, getEmployeePayrollDetails } from './modules/payroll.js';
 import { createSuppliersRouter } from './modules/suppliers.js';
-import { createDraftsRouter, processOrderCheckoutTransaction } from './modules/drafts.js';
+import { createDraftsRouter, processOrderCheckoutTransaction, resolveCheckoutLinePrice } from './modules/drafts.js';
 import { createReturnsRouter } from './modules/returns.js';
 import { buildReportsExcelBuffer, buildOrdersExcelBuffer } from './modules/reports_export.js';
 import { createWarehousesRouter } from './modules/warehouses.js';
@@ -62,7 +66,7 @@ cloudinary.config({
 });
 
 const ALLOWED_IMAGE_EXTS = new Set([
-    '.jpg', '.jpeg', '.jfif', '.png', '.webp', '.gif', '.bmp', '.tif', '.tiff', '.avif', '.heic', '.heif', '.svg'
+    '.jpg', '.jpeg', '.jfif', '.png', '.webp', '.gif', '.bmp', '.tif', '.tiff', '.avif', '.heic', '.heif'
 ]);
 const MAX_UPLOAD_INPUT_BYTES = 20 * 1024 * 1024; // 20 ميجابايت قبل الضغط التلقائي
 const TARGET_UPLOAD_BYTES = 1024 * 1024; // ضغط تلقائي إلى 1 ميجابايت أو أقل
@@ -84,9 +88,6 @@ function isSupportedImageMagicBytes(buf) {
         (buf[0] === 0x4D && buf[1] === 0x4D && buf[2] === 0x00 && buf[3] === 0x2A)) return true;
     // AVIF / HEIC / HEIF (ISO BMFF 'ftyp')
     if (buf.subarray(4, 8).toString('ascii') === 'ftyp') return true;
-    // SVG
-    const head = buf.subarray(0, 256).toString('utf8').trimStart().toLowerCase();
-    if (head.startsWith('<svg') || (head.startsWith('<?xml') && head.includes('<svg'))) return true;
     return false;
 }
 
@@ -116,6 +117,23 @@ async function normalizeAndCompressImage(inputBuffer) {
         .toBuffer();
 }
 
+function validateProductImageUrl(value) {
+    if (value === undefined || value === null) return { ok: true, value: null };
+    const raw = String(value).trim();
+    if (raw === '') return { ok: true, value: '' };
+    if (raw.length > 2048 || /[\u0000-\u001F\u007F"'<>]/.test(raw)) return { ok: false };
+    if (raw.startsWith('/uploads/products/') && !raw.startsWith('//') && !raw.split('/').includes('..')) {
+        return { ok: true, value: raw };
+    }
+    try {
+        const url = new URL(raw);
+        if (!['https:', 'http:'].includes(url.protocol) || !url.hostname || url.username || url.password) return { ok: false };
+        return { ok: true, value: raw };
+    } catch (_) {
+        return { ok: false };
+    }
+}
+
 const upload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: MAX_UPLOAD_INPUT_BYTES },
@@ -134,31 +152,63 @@ const upload = multer({
 const app = express();
 const PORT = process.env.PORT || 3000;
 
+const sessionSecret = String(process.env.SESSION_SECRET || '');
+if (sessionSecret.length < 32 || /^(replace|change)[_-]/i.test(sessionSecret)) {
+    throw new Error('SESSION_SECRET is required and must be at least 32 characters. Set a unique random value in Backend/.env.');
+}
+assertLicenseSecret();
+if (!process.env.DATABASE_URL && !process.env.PGPASSWORD) {
+    throw new Error('Set DATABASE_URL or PGPASSWORD in Backend/.env before starting the server.');
+}
+if (process.env.NODE_ENV === 'production' || process.env.TRUST_PROXY === 'true') {
+    app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS || 1));
+}
+
 // تشغيل وتهيئة قاعدة بيانات PostgreSQL
 try {
     await initDb();
 } catch (err) {
-    console.error('⚠️ Database initialization error:', err.message);
-    console.error('💡 Make sure PostgreSQL service is running: net start postgresql-x64-18');
+    console.error('Database initialization failed:', err.message);
+    throw err;
 }
 
 // الوسائط الأساسية (Middlewares)
+const allowedCorsOrigins = new Set((process.env.CORS_ORIGINS || '').split(',').map((origin) => origin.trim()).filter(Boolean));
 app.use(cors({
-    origin: true,
-    credentials: true
+    origin: (origin, callback) => callback(null, !origin || allowedCorsOrigins.has(origin)),
+    credentials: true,
 }));
+app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    next();
+});
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(session({
-    secret: process.env.SESSION_SECRET || 'cafe_engineering_super_secret_key_2026',
+    secret: sessionSecret,
     resave: false,
     saveUninitialized: false,
     cookie: {
         httpOnly: true,
         sameSite: 'lax',
+        secure: process.env.NODE_ENV === 'production' || process.env.SESSION_COOKIE_SECURE === 'true',
         maxAge: 7 * 24 * 60 * 60 * 1000 // 7 أيام
     }
 }));
+
+const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: 'draft-7', legacyHeaders: false, skipSuccessfulRequests: true, message: { error: 'محاولات كثيرة، حاول مرة أخرى بعد قليل' } });
+const resetLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: 'draft-7', legacyHeaders: false, message: { error: 'محاولات كثيرة، حاول مرة أخرى بعد قليل' } });
+const orderLimiter = rateLimit({ windowMs: 60 * 1000, limit: 60, standardHeaders: 'draft-7', legacyHeaders: false, message: { error: 'محاولات كثيرة، حاول مرة أخرى بعد قليل' } });
+const uploadLimiter = rateLimit({ windowMs: 60 * 1000, limit: 10, standardHeaders: 'draft-7', legacyHeaders: false, message: { error: 'محاولات كثيرة، حاول مرة أخرى بعد قليل' } });
+const reviewLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 10, standardHeaders: 'draft-7', legacyHeaders: false, message: { error: 'محاولات كثيرة، حاول مرة أخرى بعد قليل' } });
+const pingLimiter = rateLimit({ windowMs: 60 * 1000, limit: 30, standardHeaders: 'draft-7', legacyHeaders: false, message: { error: 'محاولات كثيرة، حاول مرة أخرى بعد قليل' } });
+app.use(['/api/login', '/api/admin-login', '/api/super-admin/login'], loginLimiter);
+app.use(['/api/forgot/request', '/api/forgot/reset'], resetLimiter);
+app.use(['/api/menu/order', '/api/checkout', '/api/drafts'], orderLimiter);
+app.use('/api/upload-image', uploadLimiter);
+app.use('/api/reviews', reviewLimiter);
+app.use('/api/device/ping', pingLimiter);
 
 // خريطة الجلسات لضمان بقاء تسجيل الدخول حتى لو المتصفح حظر الكوكيز بين المنافذ المختلفة
 export const tokenSessions = new Map();
@@ -316,6 +366,13 @@ function normalizePhone(raw) {
     return /^01[0125]\d{8}$/.test(p) ? p : null;
 }
 
+function normalizeEmail(raw) {
+    const email = String(raw || '').trim();
+    if (!email) return { ok: true, value: null };
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, value: null };
+    return { ok: true, value: email.toLowerCase() };
+}
+
 // دالة تحديد الفرع الحالي (Tenant Resolution)
 function resolveTenantId(req) {
     // السوبر أدمن يمكنه التبديل بين الفروع عبر الهيدر أو كويري أو الجلسة
@@ -362,13 +419,18 @@ function isSuperAdmin(req, res, next) {
 
 // ---------------- تسجيل الدخول والخروج ----------------
 
-async function handleLogin(req, res, { adminOnly }) {
+async function handleLogin(req, res, { adminOnly = false, superAdminOnly = false }) {
     try {
         const username = String(req.body.username || '').trim();
         const password = String(req.body.password || '');
 
         if (!username || !password) {
             return res.status(400).json({ error: 'يرجى كتابة اسم المستخدم وكلمة المرور' });
+        }
+
+        const loginLock = await getLoginLock(pool, username);
+        if (loginLock.locked) {
+            return res.status(429).json({ error: formatLoginLockMessage(loginLock.remainingMs) });
         }
 
         const userQuery = await pool.query(`
@@ -379,22 +441,18 @@ async function handleLogin(req, res, { adminOnly }) {
         `, [username]);
 
         const user = userQuery.rows[0];
-        if (!user) {
+        const isMatch = user ? await bcrypt.compare(password, user.password) : false;
+        if (!user || !isMatch || user.is_active === false || (superAdminOnly && user.role !== 'super_admin')) {
+            const failure = await recordFailedLogin(pool, username);
+            if (failure.lockedUntil) {
+                return res.status(429).json({ error: formatLoginLockMessage(loginLockRemainingMs(failure.lockedUntil)) });
+            }
             return res.status(401).json({ error: 'اسم المستخدم أو كلمة المرور غير صحيحة' });
-        }
-
-        const isMatch = await bcrypt.compare(password, user.password);
-        if (!isMatch) {
-            return res.status(401).json({ error: 'اسم المستخدم أو كلمة المرور غير صحيحة' });
-        }
-
-        // التحقق من حالة تفعيل الحساب
-        if (user.is_active === false) {
-            return res.status(403).json({ error: 'تم تعطيل هذا الحساب بواسطة إدارة النظام، يرجى التواصل مع المسؤول' });
         }
 
         const isSuper = user.role === 'super_admin';
         const isAdminRole = user.role === 'admin' || isSuper;
+        await clearLoginFailures(pool, username);
 
         if (adminOnly && !isAdminRole) {
             return res.status(403).json({ error: 'هذا الحساب ليس لديه صلاحيات أدمن (حساب كاشير)' });
@@ -441,74 +499,7 @@ app.post('/api/login', (req, res) => handleLogin(req, res, { adminOnly: false })
 app.post('/api/admin-login', (req, res) => handleLogin(req, res, { adminOnly: true }));
 
 // تسجيل دخول السوبر أدمن المنفصل والمخصص لرابط /super-admin
-app.post('/api/super-admin/login', async (req, res) => {
-    try {
-        const username = String(req.body.username || '').trim();
-        const password = String(req.body.password || '');
-
-        if (!username || !password) {
-            return res.status(400).json({ error: 'يرجى كتابة اسم المستخدم وكلمة المرور' });
-        }
-
-        const userQuery = await pool.query(`
-            SELECT u.*, t.name as tenant_name, t.code as tenant_code
-            FROM users u
-            LEFT JOIN tenants t ON u.tenant_id = t.id
-            WHERE u.username = $1
-        `, [username]);
-
-        const user = userQuery.rows[0];
-        if (!user) {
-            return res.status(401).json({ error: 'اسم المستخدم أو كلمة المرور غير صحيحة' });
-        }
-
-        if (user.role !== 'super_admin') {
-            return res.status(403).json({ error: 'عذراً، هذا الرابط مخصص لدخول السوبر أدمن فقط (Super Admin Portal)' });
-        }
-
-        const isMatch = await bcrypt.compare(password, user.password);
-        if (!isMatch) {
-            return res.status(401).json({ error: 'اسم المستخدم أو كلمة المرور غير صحيحة' });
-        }
-
-        if (user.is_active === false) {
-            return res.status(403).json({ error: 'تم تعطيل هذا الحساب بواسطة إدارة النظام' });
-        }
-
-        const permissions = normalizePermissions(user.permissions, user.role);
-        req.session.userId = user.id;
-        req.session.user = user.username;
-        req.session.role = user.role;
-        req.session.tenantId = user.tenant_id || 1;
-        req.session.activeTenantId = user.tenant_id || 1;
-        req.session.permissions = permissions;
-
-        const token = crypto.randomUUID();
-        await persistSession(pool, tokenSessions, token, {
-            userId: user.id,
-            user: user.username,
-            role: user.role,
-            tenantId: user.tenant_id || 1,
-            activeTenantId: user.tenant_id || 1,
-            permissions,
-        });
-
-        res.json({
-            success: true,
-            token,
-            username: user.username,
-            role: user.role,
-            tenantId: user.tenant_id || 1,
-            tenantName: user.tenant_name || 'الفرع الرئيسي',
-            isSuperAdmin: true,
-            isAdmin: true,
-            permissions,
-        });
-    } catch (err) {
-        console.error('Super Admin login error:', err);
-        res.status(500).json({ error: 'حدث خطأ في الخادم أثناء تسجيل الدخول' });
-    }
-});
+app.post('/api/super-admin/login', (req, res) => handleLogin(req, res, { superAdminOnly: true }));
 
 // توليد مفتاح ترخيص لجهاز POS من لوحة السوبر أدمن وحفظ الجهاز (بدون اشتراط معرف المازربورد)
 app.post('/api/super-admin/generate-license', isSuperAdmin, async (req, res) => {
@@ -628,15 +619,19 @@ app.post('/api/device/ping', async (req, res) => {
             lat, lon, city, country, ip
         } = req.body;
 
-        if (!deviceCode || !deviceCode.startsWith('ASCS-')) {
-            return res.status(400).json({ error: 'كود جهاز غير صالح' });
+        if (!deviceCode || !String(deviceCode).startsWith('ASCS-') || !licenseKey) {
+            return res.status(400).json({ error: 'بيانات الجهاز غير صالحة' });
+        }
+        const licenseCheck = verifyLicenseKey(deviceCode, licenseKey);
+        if (!licenseCheck.valid) {
+            return res.status(403).json({ error: 'ترخيص الجهاز غير صالح' });
         }
 
-        const clientIp = ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '127.0.0.1';
-        const latitude = (typeof lat === 'number' && !isNaN(lat)) ? lat : 27.1874;
-        const longitude = (typeof lon === 'number' && !isNaN(lon)) ? lon : 31.1954;
-        const cityStr = city || 'أسيوط';
-        const countryStr = country || 'مصر';
+        const clientIp = req.socket.remoteAddress || 'unknown';
+        const latitude = (typeof lat === 'number' && Number.isFinite(lat) && lat >= -90 && lat <= 90) ? lat : null;
+        const longitude = (typeof lon === 'number' && Number.isFinite(lon) && lon >= -180 && lon <= 180) ? lon : null;
+        const cityStr = String(city || '').trim().slice(0, 120) || null;
+        const countryStr = String(country || '').trim().slice(0, 120) || null;
 
         // تحديث أو إنشاء سجل الجهاز مع إحداثيات GPS
         await pool.query(`
@@ -674,7 +669,7 @@ app.post('/api/device/ping', async (req, res) => {
         });
     } catch (err) {
         console.error('Device heartbeat error:', err);
-        res.status(500).json({ error: 'خطأ داخلي: ' + err.message });
+        res.status(500).json({ error: 'خطأ داخلي أثناء تسجيل الجهاز' });
     }
 });
 
@@ -687,7 +682,8 @@ app.post('/api/logout', async (req, res) => {
     });
 });
 
-app.get('/logout', (req, res) => {
+app.get('/logout', (_req, res) => res.redirect('/login'));
+app.post('/logout', (req, res) => {
     req.session.destroy(() => {
         res.clearCookie('connect.sid');
         res.redirect('/login');
@@ -698,7 +694,7 @@ app.get('/logout', (req, res) => {
 app.get('/api/me', isAuthenticated, async (req, res) => {
     try {
         const u = await pool.query(`
-            SELECT u.id, u.username, u.role, u.phone, u.tenant_id, u.permissions, t.name as tenant_name
+            SELECT u.id, u.username, u.role, u.phone, u.email, u.tenant_id, u.permissions, t.name as tenant_name
             FROM users u
             LEFT JOIN tenants t ON u.tenant_id = t.id
             WHERE u.username = $1
@@ -741,11 +737,11 @@ app.get('/api/tenants', isAuthenticated, async (req, res) => {
                 ORDER BY t.id ASC
                 LIMIT $1 OFFSET $2
             `, [pagination.limit, pagination.offset]);
-            return sendPaginatedArray(res, req, tenants.rows, total, pagination);
+            return sendPaginatedArray(res, req, tenants.rows.map(({ kitchen_printer_key, ...tenant }) => tenant), total, pagination);
         }
         // الأدمن العادي يرى الفرع الخاص به فقط
         const myTenant = await pool.query('SELECT * FROM tenants WHERE id = $1', [req.tenantId]);
-        return sendPaginatedArray(res, req, myTenant.rows, myTenant.rows.length, { page: 1, limit: 1 });
+        return sendPaginatedArray(res, req, myTenant.rows.map(({ kitchen_printer_key, ...tenant }) => tenant), myTenant.rows.length, { page: 1, limit: 1 });
     } catch (err) {
         res.status(500).json({ error: 'خطأ في جلب قائمة الفروع' });
     }
@@ -783,7 +779,7 @@ app.post('/api/tenants', isAuthenticated, isSuperAdmin, async (req, res) => {
             }
         }
 
-        res.json({ success: true, message: 'تم إنشاء الفرع بنجاح', tenant: newTenant });
+        res.json({ success: true, message: 'تم إنشاء الفرع بنجاح', tenant: (({ kitchen_printer_key, ...safeTenant }) => safeTenant)(newTenant) });
     } catch (err) {
         console.error('Error adding branch:', err);
         res.status(500).json({ error: 'خطأ في إضافة الفرع' });
@@ -840,7 +836,8 @@ app.post('/api/tenants/switch', isAuthenticated, isSuperAdmin, async (req, res) 
         req.session.activeTenantId = tenantId;
         const sessionId = req.headers['x-session-id'];
         if (sessionId) await updateSessionTenant(pool, tokenSessions, sessionId, tenantId).catch(() => {});
-        res.json({ success: true, activeTenant: tenant.rows[0] });
+        const { kitchen_printer_key, ...safeTenant } = tenant.rows[0];
+        res.json({ success: true, activeTenant: safeTenant });
     } catch (err) {
         res.status(500).json({ error: 'خطأ في تبديل الفرع' });
     }
@@ -885,7 +882,7 @@ app.get('/api/users', isAuthenticated, isAdmin, async (req, res) => {
 
         const dataParams = [...params, pagination.limit, pagination.offset];
         const query = `
-            SELECT u.id, u.username, u.role, u.phone, u.tenant_id, u.is_active, u.permissions, t.name as tenant_name
+            SELECT u.id, u.username, u.role, u.phone, u.email, u.tenant_id, u.is_active, u.permissions, t.name as tenant_name
             FROM users u
             LEFT JOIN tenants t ON u.tenant_id = t.id
             ${whereClause}
@@ -913,19 +910,17 @@ app.put('/api/users/:username/status', isAuthenticated, isAdmin, async (req, res
             return res.status(400).json({ error: 'يجب تحديد حالة الحساب (مفعل أو معطل)' });
         }
 
-        if (username === 'abosamir') {
-            return res.status(400).json({ error: 'لا يمكن تعطيل حساب السوبر أدمن الرئيسي (abosamir)' });
-        }
-
-        if (username === req.session.user && !isActive) {
-            return res.status(400).json({ error: 'لا يمكنك تعطيل حسابك الحالي المسجل به' });
-        }
-
         const targetCheck = await pool.query('SELECT * FROM users WHERE username = $1', [username]);
         if (targetCheck.rows.length === 0) {
             return res.status(404).json({ error: 'المستخدم غير موجود' });
         }
         const target = targetCheck.rows[0];
+        if (target.role === 'super_admin') {
+            return res.status(400).json({ error: 'لا يمكن تعطيل حساب السوبر أدمن' });
+        }
+        if (username === req.session.user && !isActive) {
+            return res.status(400).json({ error: 'لا يمكنك تعطيل حسابك الحالي المسجل به' });
+        }
 
         // الأدمن العادي يمكنه فقط تفعيل/تعطيل كاشير في فرعه
         if (req.session.role !== 'super_admin') {
@@ -985,7 +980,7 @@ app.put('/api/tenant/tax-settings', isAuthenticated, async (req, res) => {
 });
 
 // جلب وتحديث إعدادات المطبخ (شاشة المطبخ / ماكينة الطباعة + ربط الطابعة المباشرة) للأدمن
-app.get('/api/tenant/kitchen-settings', isAuthenticated, async (req, res) => {
+app.get('/api/tenant/kitchen-settings', isAuthenticated, isAdmin, async (req, res) => {
     try {
         let q = await pool.query(
             `SELECT COALESCE(kitchen_screen_enabled, TRUE) as "kitchenScreenEnabled",
@@ -1022,7 +1017,7 @@ app.get('/api/tenant/kitchen-settings', isAuthenticated, async (req, res) => {
             kitchenPrintMode: row.kitchenPrintMode || 'browser',
             kitchenPrinterType: row.kitchenPrinterType || 'network',
             kitchenPrinterTarget: row.kitchenPrinterTarget || '',
-            kitchenPrinterKey: row.kitchenPrinterKey || '',
+            kitchenPrinterKeySet: Boolean(row.kitchenPrinterKey),
             kitchenPrinterLastSeen: row.kitchenPrinterLastSeen || null,
             bridgeConnected: isBridgeConnected(row.kitchenPrinterLastSeen),
         });
@@ -1080,7 +1075,7 @@ app.put('/api/tenant/kitchen-settings', isAuthenticated, isAdmin, async (req, re
             kitchenPrintMode: row.kitchenPrintMode || 'browser',
             kitchenPrinterType: row.kitchenPrinterType || 'network',
             kitchenPrinterTarget: row.kitchenPrinterTarget || '',
-            kitchenPrinterKey: row.kitchenPrinterKey || '',
+            kitchenPrinterKeySet: Boolean(row.kitchenPrinterKey),
             kitchenPrinterLastSeen: row.kitchenPrinterLastSeen || null,
             bridgeConnected: isBridgeConnected(row.kitchenPrinterLastSeen),
         });
@@ -1276,11 +1271,14 @@ app.post('/api/users', isAuthenticated, isAdmin, async (req, res) => {
             if (pCheck.rows.length > 0) return res.status(400).json({ error: 'رقم الموبايل مستخدم لحساب آخر' });
         }
 
+        const emailInput = normalizeEmail(req.body.email);
+        if (!emailInput.ok) return res.status(400).json({ error: 'البريد الإلكتروني غير صالح' });
+
         const hashedPassword = await bcrypt.hash(password, 10);
         await pool.query(`
-            INSERT INTO users (username, password, role, tenant_id, phone)
-            VALUES ($1, $2, $3, $4, $5)
-        `, [username, hashedPassword, role, targetTenantId, phone]);
+            INSERT INTO users (username, password, role, tenant_id, phone, email)
+            VALUES ($1, $2, $3, $4, $5, $6)
+        `, [username, hashedPassword, role, targetTenantId, phone, emailInput.value]);
 
         res.json({ success: true, message: 'تم إضافة المستخدم بنجاح' });
     } catch (err) {
@@ -1293,6 +1291,12 @@ app.post('/api/users', isAuthenticated, isAdmin, async (req, res) => {
 app.put('/api/users/:username/role', isAuthenticated, isAdmin, async (req, res) => {
     try {
         const { username } = req.params;
+        const targetQ = await pool.query('SELECT id, role, tenant_id FROM users WHERE username = $1', [username]);
+        const target = targetQ.rows[0];
+        if (!target) return res.status(404).json({ error: 'المستخدم غير موجود' });
+        if (req.session.role !== 'super_admin' && Number(target.tenant_id) !== Number(req.tenantId)) {
+            return res.status(403).json({ error: 'ليس لديك صلاحية لتعديل مستخدم في فرع آخر' });
+        }
         let { role } = req.body;
         if (role === 'employee') role = 'cashier';
 
@@ -1300,8 +1304,8 @@ app.put('/api/users/:username/role', isAuthenticated, isAdmin, async (req, res) 
             return res.status(400).json({ error: 'الصلاحية غير صحيحة' });
         }
 
-        if (username === 'abosamir' && role !== 'super_admin') {
-            return res.status(400).json({ error: 'لا يمكن إلغاء صلاحية السوبر أدمن عن الحساب الأساسي (abosamir)' });
+        if (target.role === 'super_admin' && role !== 'super_admin') {
+            return res.status(400).json({ error: 'لا يمكن إلغاء صلاحية السوبر أدمن عن الحساب' });
         }
 
         // فقط السوبر أدمن يمكنه منح صلاحية سوبر أدمن
@@ -1355,11 +1359,13 @@ app.put('/api/users/:username/tenant', isAuthenticated, isSuperAdmin, async (req
     }
 });
 
-// تعديل بيانات الدخول (اسم المستخدم و/أو كلمة المرور) لكافة المستخدمين (أدمن أو كاشير)
-// مخصص حصرياً للسوبر أدمن (abosamir)
+// تعديل بيانات الدخول (اسم المستخدم و/أو كلمة المرور) لأي مستخدم بواسطة السوبر أدمن
 app.put('/api/users/:username/credentials', isAuthenticated, isSuperAdmin, async (req, res) => {
     try {
         const { username } = req.params;
+        const emailProvided = Object.prototype.hasOwnProperty.call(req.body || {}, 'email');
+        const emailInput = emailProvided ? normalizeEmail(req.body.email) : { ok: true, value: null };
+        if (!emailInput.ok) return res.status(400).json({ error: 'البريد الإلكتروني غير صالح' });
         const newUsername = String(req.body.newUsername || req.body.username || '').trim();
         const newPassword = String(req.body.newPassword || req.body.password || '').trim();
 
@@ -1371,9 +1377,6 @@ app.put('/api/users/:username/credentials', isAuthenticated, isSuperAdmin, async
 
         let targetUsername = user.username;
         if (newUsername && newUsername !== user.username) {
-            if (user.username === 'abosamir') {
-                return res.status(400).json({ error: 'اسم مستخدم السوبر أدمن الرئيسي (abosamir) محمي ولا يمكن تغييره' });
-            }
             if (newUsername.length < 3) {
                 return res.status(400).json({ error: 'اسم المستخدم الجديد يجب أن يتكون من 3 أحرف على الأقل' });
             }
@@ -1392,7 +1395,7 @@ app.put('/api/users/:username/credentials', isAuthenticated, isSuperAdmin, async
             hashedPassword = await bcrypt.hash(newPassword, 10);
         }
 
-        if (targetUsername === user.username && !hashedPassword) {
+        if (targetUsername === user.username && !hashedPassword && !emailProvided) {
             return res.status(400).json({ error: 'لم يتم إدخال اسم مستخدم جديد أو كلمة مرور جديدة لتحديثها' });
         }
 
@@ -1406,7 +1409,15 @@ app.put('/api/users/:username/credentials', isAuthenticated, isSuperAdmin, async
             await pool.query('UPDATE reset_codes SET username = $1 WHERE username = $2', [targetUsername, user.username]);
         }
 
-        // إذا كان السوبر أدمن يعدل حسابه الخاص (مثلاً كلمة المرور)
+        if (emailProvided) await pool.query('UPDATE users SET email = $1 WHERE id = $2', [emailInput.value, user.id]);
+        if (targetUsername !== user.username) {
+            await pool.query('UPDATE user_sessions SET username = $1 WHERE username = $2', [targetUsername, user.username]);
+            for (const cachedSession of tokenSessions.values()) {
+                if (cachedSession?.user === user.username) cachedSession.user = targetUsername;
+            }
+        }
+
+        // Keep the current session valid when its username changes or password is updated.
         if (user.username === req.session.user) {
             req.session.user = targetUsername;
         }
@@ -1422,7 +1433,7 @@ app.put('/api/users/:username/credentials', isAuthenticated, isSuperAdmin, async
     }
 });
 
-// تغيير كلمة مرور مستخدم أو كاشير (حصرياً للسوبر أدمن abosamir)
+// تغيير كلمة مرور مستخدم أو كاشير (حصرياً للسوبر أدمن)
 app.put('/api/users/:username/password', isAuthenticated, async (req, res) => {
     try {
         const { username } = req.params;
@@ -1432,9 +1443,9 @@ app.put('/api/users/:username/password', isAuthenticated, async (req, res) => {
             return res.status(400).json({ error: 'كلمة المرور يجب أن لا تقل عن 6 أحرف' });
         }
 
-        // فقط السوبر أدمن abosamir يتحكم في كلمات مرور المستخدمين
+        // فقط السوبر أدمن يتحكم في كلمات مرور المستخدمين
         if (req.session.role !== 'super_admin') {
-            return res.status(403).json({ error: 'عذراً، تغيير وتعيين كلمات المرور للمستخدمين مخصص حصرياً للسوبر أدمن (abosamir)' });
+            return res.status(403).json({ error: 'عذراً، تغيير وتعيين كلمات المرور للمستخدمين مخصص حصرياً للسوبر أدمن' });
         }
 
         const hashedPassword = await bcrypt.hash(newPassword, 10);
@@ -1449,6 +1460,12 @@ app.put('/api/users/:username/password', isAuthenticated, async (req, res) => {
 app.put('/api/users/:username/phone', isAuthenticated, isAdmin, async (req, res) => {
     try {
         const { username } = req.params;
+        const targetQ = await pool.query('SELECT id, tenant_id FROM users WHERE username = $1', [username]);
+        const target = targetQ.rows[0];
+        if (!target) return res.status(404).json({ error: 'المستخدم غير موجود' });
+        if (req.session.role !== 'super_admin' && Number(target.tenant_id) !== Number(req.tenantId)) {
+            return res.status(403).json({ error: 'ليس لديك صلاحية لتعديل مستخدم في فرع آخر' });
+        }
         const raw = (req.body.phone || '').trim();
 
         if (!raw) {
@@ -1469,15 +1486,40 @@ app.put('/api/users/:username/phone', isAuthenticated, isAdmin, async (req, res)
     }
 });
 
-// حذف مستخدم (لا يمكن حذف السوبر أدمن abosamir أو الحساب المسجل به حالياً)
+// تعديل أو مسح البريد الإلكتروني للمستخدم
+app.put('/api/users/:username/email', isAuthenticated, isAdmin, async (req, res) => {
+    try {
+        const { username } = req.params;
+        const targetQ = await pool.query('SELECT id, tenant_id FROM users WHERE username = $1', [username]);
+        const target = targetQ.rows[0];
+        if (!target) return res.status(404).json({ error: 'المستخدم غير موجود' });
+        if (req.session.role !== 'super_admin' && Number(target.tenant_id) !== Number(req.tenantId)) {
+            return res.status(403).json({ error: 'ليس لديك صلاحية لتعديل مستخدم في فرع آخر' });
+        }
+        const emailInput = normalizeEmail(req.body?.email);
+        if (!emailInput.ok) return res.status(400).json({ error: 'البريد الإلكتروني غير صالح' });
+        await pool.query('UPDATE users SET email = $1 WHERE id = $2', [emailInput.value, target.id]);
+        res.json({ success: true, email: emailInput.value });
+    } catch (err) {
+        res.status(500).json({ error: 'خطأ في تحديث البريد الإلكتروني' });
+    }
+});
+
+// حذف مستخدم (لا يمكن حذف حساب سوبر أدمن أو الحساب المسجل به حالياً)
 app.delete('/api/users/:username', isAuthenticated, isAdmin, async (req, res) => {
     try {
         const { username } = req.params;
+        const targetQ = await pool.query('SELECT id, role, tenant_id FROM users WHERE username = $1', [username]);
+        const target = targetQ.rows[0];
+        if (!target) return res.status(404).json({ error: 'المستخدم غير موجود' });
+        if (req.session.role !== 'super_admin' && Number(target.tenant_id) !== Number(req.tenantId)) {
+            return res.status(403).json({ error: 'ليس لديك صلاحية لحذف مستخدم في فرع آخر' });
+        }
         if (username === req.session.user) {
             return res.status(400).json({ error: 'لا يمكنك حذف حسابك الحالي وأنت مسجل به' });
         }
-        if (username === 'abosamir') {
-            return res.status(400).json({ error: 'لا يمكن حذف حساب السوبر أدمن الرئيسي (abosamir)' });
+        if (target.role === 'super_admin') {
+            return res.status(400).json({ error: 'لا يمكن حذف حساب سوبر أدمن' });
         }
 
         await pool.query('DELETE FROM users WHERE username = $1', [username]);
@@ -1488,68 +1530,74 @@ app.delete('/api/users/:username', isAuthenticated, isAdmin, async (req, res) =>
     }
 });
 
-// ---------------- استعادة كلمة المرور برقم الهاتف ----------------
+// ---------------- Password reset by email ----------------
+function createPasswordResetTransport() {
+    const port = Number(process.env.SMTP_PORT);
+    return nodemailer.createTransport({
+        host: process.env.SMTP_HOST,
+        port,
+        secure: port === 465,
+        requireTLS: port === 587,
+        auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD },
+        tls: { minVersion: 'TLSv1.2' },
+    });
+}
 
 app.post('/api/forgot/request', async (req, res) => {
     try {
-        const phone = normalizePhone(req.body.phone);
-        if (!phone) return res.status(400).json({ error: 'رقم الموبايل غير صحيح (مثال: 01012345678)' });
-
-        const userQ = await pool.query('SELECT username FROM users WHERE phone = $1', [phone]);
-        if (userQ.rows.length > 0) {
-            const username = userQ.rows[0].username;
-            const code = String(crypto.randomInt(100000, 1000000));
-            const codeHash = await bcrypt.hash(code, 10);
-            const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
-
-            await pool.query(`
-                INSERT INTO reset_codes (username, code_hash, attempts, expires_at)
-                VALUES ($1, $2, 0, $3)
-                ON CONFLICT (username) DO UPDATE
-                SET code_hash = $2, attempts = 0, expires_at = $3
-            `, [username, codeHash, expiresAt]);
-
-            console.log(`[SMS -> ${phone}] Password reset code: ${code}`);
+        const username = String(req.body?.username || '').trim();
+        if (!username) return res.status(400).json({ error: 'يرجى إدخال اسم المستخدم' });
+        if (!isSmtpConfigured()) {
+            return res.status(503).json({ error: 'إرسال البريد غير مهيأ. أضف SMTP_HOST وSMTP_PORT وSMTP_USER وSMTP_PASSWORD وSMTP_FROM إلى ملف البيئة.' });
         }
 
-        res.json({ success: true, message: 'لو الرقم مسجّل عندنا هيوصلك كود من 6 أرقام خلال لحظات.' });
+        const transport = createPasswordResetTransport();
+        const result = await requestPasswordReset({
+            pool,
+            bcrypt,
+            username,
+            deliver: ({ to, code, expiresAt }) => transport.sendMail({
+                from: process.env.SMTP_FROM,
+                to,
+                subject: 'Password reset code',
+                text: `Your password reset code is ${code}. It expires at ${expiresAt.toISOString()} (10 minutes). If you did not request this, ignore this email.`,
+            }),
+        });
+        if (result.deliveryFailed) console.error('Password reset email delivery failed.');
+        res.json({
+            success: true,
+            message: 'إذا كان الحساب واسم المستخدم صحيحين ولهما بريد مسجل، فستصل رسالة برمز صالح لمدة 10 دقائق.',
+        });
     } catch (err) {
-        res.status(500).json({ error: 'حدث خطأ في الخادم' });
+        console.error('Password reset request failed.');
+        res.status(500).json({ error: 'تعذر معالجة طلب إعادة تعيين كلمة المرور حالياً.' });
     }
 });
 
 app.post('/api/forgot/reset', async (req, res) => {
     try {
-        const phone = normalizePhone(req.body.phone);
-        const code = String(req.body.code || '').trim();
-        const newPassword = String(req.body.newPassword || '');
-
-        if (!phone || !/^\d{6}$/.test(code)) return res.status(400).json({ error: 'الكود غير صحيح أو غير مكتمل' });
-        if (newPassword.length < 8) return res.status(400).json({ error: 'كلمة المرور لازم تكون 8 حروف على الأقل' });
-
-        const userQ = await pool.query('SELECT username FROM users WHERE phone = $1', [phone]);
-        if (userQ.rows.length === 0) return res.status(400).json({ error: 'الكود غير صحيح أو منتهي الصلاحية' });
-
-        const username = userQ.rows[0].username;
-        const codeQ = await pool.query('SELECT * FROM reset_codes WHERE username = $1', [username]);
-        if (codeQ.rows.length === 0 || new Date(codeQ.rows[0].expires_at) < new Date()) {
-            return res.status(400).json({ error: 'الكود منتهي الصلاحية، اطلب كود جديد' });
+        const username = String(req.body?.username || '').trim();
+        const code = String(req.body?.code || '').trim();
+        const newPassword = String(req.body?.newPassword || '');
+        if (!username || !/^\d{6}$/.test(code)) {
+            return res.status(400).json({ error: 'اسم المستخدم أو الرمز غير صحيح.' });
+        }
+        if (newPassword.length < 8) {
+            return res.status(400).json({ error: 'كلمة المرور لازم تكون 8 حروف على الأقل' });
         }
 
-        const record = codeQ.rows[0];
-        const isMatch = await bcrypt.compare(code, record.code_hash);
-        if (!isMatch) {
-            await pool.query('UPDATE reset_codes SET attempts = attempts + 1 WHERE username = $1', [username]);
-            return res.status(400).json({ error: 'الكود غير صحيح' });
+        const result = await completePasswordReset({ pool, bcrypt, username, code, newPassword });
+        if (!result.ok) {
+            if (result.reason === 'attempts_exhausted') {
+                return res.status(429).json({ error: 'تم استخدام 5 محاولات. اطلب رمزاً جديداً.' });
+            }
+            return res.status(400).json({ error: 'اسم المستخدم أو رمز التأكيد غير صحيح أو منتهي الصلاحية.' });
         }
-
-        const hashedPassword = await bcrypt.hash(newPassword, 10);
-        await pool.query('UPDATE users SET password = $1 WHERE username = $2', [hashedPassword, username]);
-        await pool.query('DELETE FROM reset_codes WHERE username = $1', [username]);
-
+        await revokeUserSessions(pool, tokenSessions, result.username).catch(() => {});
         res.json({ success: true, message: 'تم تغيير كلمة المرور بنجاح' });
     } catch (err) {
-        res.status(500).json({ error: 'حدث خطأ في الخادم' });
+        console.error('Password reset completion failed.');
+        res.status(500).json({ error: 'تعذر تغيير كلمة المرور حالياً.' });
     }
 });
 
@@ -1803,6 +1851,9 @@ app.post('/api/products/add', isAuthenticated, isAdmin, async (req, res) => {
         }
         const costVal = cost_price !== undefined ? cost_price : (costPrice || 0);
         const imgVal = image_url || imageUrl || null;
+        const imageCheck = validateProductImageUrl(imgVal);
+        if (!imageCheck.ok) return res.status(400).json({ error: 'رابط الصورة غير صالح' });
+        const safeImgVal = imageCheck.value;
         const salePrice = parseFloat(price);
         const wsPrice = parseFloat(wholesalePrice ?? wholesale_price ?? (salePrice * 0.85)) || 0;
         const wsWsPrice = parseFloat(wholesaleOfWholesalePrice ?? wholesale_of_wholesale_price ?? (salePrice * 0.75)) || 0;
@@ -1837,7 +1888,7 @@ app.post('/api/products/add', isAuthenticated, isAdmin, async (req, res) => {
         `, [
             nextId, req.tenantId, name.trim(), salePrice, parseFloat(costVal || 0), wsPrice, wsWsPrice,
             cleanBarcode, String(manufacturer || '').trim(), String(manufacturerCode || '').trim(), String(categoryCode || '').trim(),
-            mAlert, whId, cleanCategory, initStock, imgVal,
+            mAlert, whId, cleanCategory, initStock, safeImgVal,
         ]);
 
         if (whId) {
@@ -1890,7 +1941,10 @@ app.put('/api/products/:id', isAuthenticated, isAdmin, async (req, res) => {
         const newWsWs = wsWsVal !== undefined && wsWsVal !== null ? parseFloat(wsWsVal) : null;
         const newName = name ? String(name).trim() : null;
         const newStock = stock !== undefined && stock !== null ? parseNonNegativeInt(stock) : null;
-        const newImg = image_url !== undefined ? image_url : (imageUrl !== undefined ? imageUrl : null);
+        const newImgRaw = image_url !== undefined ? image_url : (imageUrl !== undefined ? imageUrl : null);
+        const imageCheck = validateProductImageUrl(newImgRaw);
+        if (!imageCheck.ok) return res.status(400).json({ error: 'رابط الصورة غير صالح' });
+        const newImg = imageCheck.value;
         const newBarcode = barcode !== undefined ? String(barcode || '').trim() || null : null;
         const newManufacturer = manufacturer !== undefined ? String(manufacturer || '').trim() : null;
         const newManCode = manufacturerCode !== undefined ? String(manufacturerCode || '').trim() : null;
@@ -2170,7 +2224,7 @@ app.get('/api/public/reviews', async (req, res) => {
 // إضافة تقييم أو رأي من العميل مباشرة عبر المنيو (متاح للجميع)
 app.post('/api/reviews', async (req, res) => {
     try {
-        const { customer_name, rating, comment, product_code, product_name, tenant_id, order_id } = req.body;
+        const { customer_name, rating, comment, product_code, product_name, tenant_id } = req.body;
         const cName = String(customer_name || '').trim();
         const rVal = parsePositiveInt(rating);
         const tId = tenant_id !== undefined && tenant_id !== '' ? parsePositiveInt(tenant_id) : 1;
@@ -2198,13 +2252,6 @@ app.post('/api/reviews', async (req, res) => {
             RETURNING id, customer_name, rating, comment, product_name, created_at
         `, [tId, pCode, pName, cName, rVal, comm]);
 
-        if (orderId) {
-            await pool.query(
-                'UPDATE orders SET customer_reviewed = TRUE WHERE tenant_id = $1 AND order_id = $2',
-                [tId, orderId]
-            );
-        }
-
         res.json({
             success: true,
             message: 'شكراً جزيلاً لك! رأيك يسعدنا ويهمنا دائماً ⭐',
@@ -2213,6 +2260,105 @@ app.post('/api/reviews', async (req, res) => {
     } catch (err) {
         console.error('Error in POST /api/reviews:', err);
         res.status(500).json({ error: 'حدث خطأ أثناء حفظ تقييمك، يرجى المحاولة لاحقاً' });
+    }
+});
+
+async function lockAndCheckTableAvailability(client, tenantId, tableName, excludeOrderId = null) {
+    const normalized = String(tableName || '').trim();
+    const match = normalized.match(/^(طاولة [1-9][0-9]*)(?:\s|$)/);
+    if (!match) return true; // Delivery/takeaway orders do not occupy a dining table.
+    const baseTable = match[1];
+    const tableNumber = Number(baseTable.match(/[0-9]+$/)?.[0]);
+    if (!Number.isSafeInteger(tableNumber) || tableNumber < 1 || tableNumber > 50) return true;
+
+    // Serialize all writers for this tenant/table, then inspect the same source used by status reads.
+    await client.query('SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))', [String(tenantId), baseTable]);
+    const busy = await client.query(`
+        SELECT id
+        FROM orders
+        WHERE tenant_id = $1
+          AND table_closed_at IS NULL
+          AND (table_name = $2 OR table_name LIKE $2 || ' (%')
+          AND ($3::bigint IS NULL OR id <> $3)
+        LIMIT 1
+    `, [tenantId, baseTable, excludeOrderId]);
+    if (busy.rowCount > 0) {
+        const error = new Error('هذه الطاولة مشغولة الآن، يرجى اختيار طاولة أخرى');
+        error.statusCode = 409;
+        error.code = 'TABLE_BUSY';
+        throw error;
+    }
+    return true;
+}
+
+// Read-only customer-facing table occupancy, derived from open order rows.
+app.get('/api/public/tables/status', async (req, res) => {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    try {
+        const rawTenant = req.query.tenant_id;
+        const tenantId = rawTenant !== undefined && rawTenant !== '' ? parsePositiveInt(rawTenant) : 1;
+        if (!tenantId) {
+            return res.status(400).json({ success: false, error: 'معرف الفرع غير صالح' });
+        }
+
+        const excludeOrderId = String(req.query.exclude_order_id || '').trim();
+        const editToken = String(req.headers['x-edit-token'] || '').trim();
+        let editableOrder = null;
+        if (excludeOrderId && editToken) {
+            const orderQ = await pool.query(`
+                SELECT order_id, kitchen_status, edit_token
+                FROM orders
+                WHERE tenant_id = $1 AND order_id = $2 AND table_closed_at IS NULL
+                ORDER BY id DESC
+                LIMIT 1
+            `, [tenantId, excludeOrderId]);
+            const check = canCustomerEditOrder(orderQ.rows[0], editToken);
+            if (check.allowed) editableOrder = orderQ.rows[0];
+        }
+
+        const params = [tenantId];
+        let excludeSql = '';
+        if (editableOrder) {
+            params.push(editableOrder.order_id, editableOrder.edit_token);
+            excludeSql = 'AND NOT (order_id = $2 AND edit_token = $3)';
+        }
+        const result = await pool.query(`
+            SELECT DISTINCT substring(table_name FROM '^(طاولة[[:space:]]+[0-9]+)') AS table_name
+            FROM orders
+            WHERE tenant_id = $1
+              AND table_closed_at IS NULL
+              AND table_name ~ '^طاولة[[:space:]]+[0-9]+'
+              ${excludeSql}
+            ORDER BY table_name
+        `, params);
+        res.json({ success: true, busyTables: result.rows.map((row) => row.table_name) });
+    } catch (err) {
+        console.error('Error in GET /api/public/tables/status:', err);
+        res.status(500).json({ success: false, error: 'خطأ في جلب حالة الطاولات' });
+    }
+});
+
+// A table is released by closing all of its open orders in the existing orders source.
+app.post('/api/tables/free', isAuthenticated, async (req, res) => {
+    try {
+        const rawTable = String(req.body?.table || '').trim();
+        const tableMatch = rawTable.match(/^(طاولة (?:[1-9]|[1-4][0-9]|50))$/);
+        if (!tableMatch) {
+            return res.status(400).json({ success: false, error: 'رقم الطاولة غير صالح' });
+        }
+        const tableName = tableMatch[1];
+        const result = await pool.query(`
+            UPDATE orders
+            SET table_closed_at = NOW()
+            WHERE tenant_id = $1
+              AND table_closed_at IS NULL
+              AND (table_name = $2 OR table_name LIKE $2 || ' (%')
+            RETURNING order_id
+        `, [req.tenantId, tableName]);
+        res.json({ success: true, table: tableName, closedOrders: result.rowCount });
+    } catch (err) {
+        console.error('Error in POST /api/tables/free:', err);
+        res.status(500).json({ success: false, error: 'خطأ في إتاحة الطاولة' });
     }
 });
 
@@ -2243,18 +2389,19 @@ app.post('/api/menu/order', async (req, res) => {
 
         const tableName = table ? String(table).trim() : '';
         const custName = customer_name ? String(customer_name).trim() : '';
-        const nameParts = custName.split(/\s+/).filter(Boolean);
-        if (nameParts.length < 2) {
-            return res.status(400).json({ error: 'يرجى إدخال الاسم ثنائي (الاسم الأول واسم العائلة)' });
-        }
         if (!tableName) {
             return res.status(400).json({ error: 'يرجى اختيار رقم الطاولة أو طلب تيك أواي' });
         }
-        const custPhone = customer_phone ? String(customer_phone).trim() : '';
+        const rawPhone = customer_phone ? String(customer_phone).trim() : '';
+        const custPhone = rawPhone ? normalizePhone(rawPhone) : '';
+        if (rawPhone && !custPhone) {
+            return res.status(400).json({ error: 'رقم الموبايل غير صحيح (مثال: 01012345678)' });
+        }
         const orderNotes = notes ? String(notes).trim() : '';
         const payType = payment_type || 'كاش عند الاستلام';
 
         await client.query('BEGIN');
+        await lockAndCheckTableAvailability(client, tenantId, tableName);
 
         const payload = await buildAndDeductMenuOrderPayload(client, tenantId, {
             items,
@@ -2300,7 +2447,7 @@ app.post('/api/menu/order', async (req, res) => {
             shiftOrderNumber = updatedShift.rows[0].order_counter;
         }
 
-        const orderId = Date.now().toString().slice(-4);
+        const orderId = crypto.randomBytes(8).toString('hex').toUpperCase();
         const editToken = crypto.randomBytes(16).toString('hex');
         const now = new Date();
         const timeStr = now.toLocaleTimeString('ar-EG');
@@ -2455,20 +2602,19 @@ app.put('/api/menu/order/:orderId', async (req, res) => {
 
         const tableName = table ? String(table).trim() : '';
         const custName = customer_name ? String(customer_name).trim() : '';
-        const nameParts = custName.split(/\s+/).filter(Boolean);
-        if (nameParts.length < 2) {
-            return res.status(400).json({ error: 'يرجى إدخال الاسم ثنائي (الاسم الأول واسم العائلة)' });
-        }
         if (!tableName) {
             return res.status(400).json({ error: 'يرجى اختيار رقم الطاولة أو طلب تيك أواي' });
         }
 
-        const custPhone = customer_phone ? String(customer_phone).trim() : '';
+        const rawPhone = customer_phone ? String(customer_phone).trim() : '';
+        const custPhone = rawPhone ? normalizePhone(rawPhone) : '';
+        if (rawPhone && !custPhone) {
+            return res.status(400).json({ error: 'رقم الموبايل غير صحيح (مثال: 01012345678)' });
+        }
         const orderNotes = notes ? String(notes).trim() : '';
         const payType = payment_type || 'كاش عند الاستلام';
 
         await client.query('BEGIN');
-
         const ordQ = await client.query(`
             SELECT * FROM orders
             WHERE tenant_id = $1 AND order_id = $2
@@ -2489,6 +2635,7 @@ app.put('/api/menu/order/:orderId', async (req, res) => {
             });
         }
 
+        await lockAndCheckTableAvailability(client, tenantId, tableName, existing.id);
         await restoreProductsStockForItems(client, tenantId, existing.items);
         await restoreRawMaterialsForOrder(client, tenantId, existing.material_deductions);
 
@@ -2563,22 +2710,37 @@ app.put('/api/menu/order/:orderId', async (req, res) => {
     }
 });
 
+function tokenMatches(expected, provided) {
+    const a = Buffer.from(String(expected || ''), 'utf8');
+    const b = Buffer.from(String(provided || '').trim(), 'utf8');
+    return a.length > 0 && a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 // تسجيل المبلغ الذي سيدفعه العميل بعد تأكيد الطلب من المنيو
 app.post('/api/menu/order/:orderId/paid-amount', async (req, res) => {
     try {
         const orderId = String(req.params.orderId || '').trim();
         const rawTenant = req.body?.tenant_id ?? req.query.tenant_id;
         const tenantId = rawTenant !== undefined && rawTenant !== '' ? parsePositiveInt(rawTenant) : 1;
-        const paidAmount = parseFloat(req.body?.paidAmount ?? req.body?.paid_amount);
+        const paidAmount = req.body?.paidAmount ?? req.body?.paid_amount;
+        const token = req.headers['x-edit-token'] || req.body?.token || req.body?.edit_token;
         if (!orderId || !tenantId) return res.status(400).json({ error: 'بيانات الطلب غير صالحة' });
-        if (isNaN(paidAmount) || paidAmount < 0) return res.status(400).json({ error: 'يرجى إدخال مبلغ صحيح' });
+        const orderQ = await pool.query(`
+            SELECT id, order_id, edit_token, kitchen_status, barista_name, total::float
+            FROM orders WHERE tenant_id = $1 AND order_id = $2 ORDER BY id DESC LIMIT 1
+        `, [tenantId, orderId]);
+        const order = orderQ.rows[0];
+        const check = canCustomerEditOrder(order, token);
+        if (!check.allowed) return res.status(check.statusCode).json({ error: check.error, code: check.code });
+        const paidCheck = resolveMenuOrderPaidAmount(paidAmount, order.total);
+        if (!paidCheck.ok || paidCheck.customerPaidAmount === null) return res.status(400).json({ error: paidCheck.error || 'يرجى إدخال مبلغ صحيح' });
 
         const q = await pool.query(`
             UPDATE orders
             SET paid_amount = $1
-            WHERE tenant_id = $2 AND order_id = $3
+            WHERE id = $2 AND tenant_id = $3
             RETURNING order_id as "orderId", total::float, paid_amount::float as "paidAmount"
-        `, [paidAmount, tenantId, orderId]);
+        `, [paidCheck.customerPaidAmount, order.id, tenantId]);
 
         if (q.rows.length === 0) return res.status(404).json({ error: 'الطلب غير موجود' });
         const row = q.rows[0];
@@ -2600,7 +2762,7 @@ app.get('/api/menu/order/:orderId/status', async (req, res) => {
         }
 
         const q = await pool.query(`
-            SELECT order_id, table_name, kitchen_status, kitchen_ready_at, barista_name, customer_reviewed, time_str
+            SELECT id, order_id, edit_token, table_name, kitchen_status, kitchen_ready_at, barista_name, customer_reviewed, time_str
             FROM orders
             WHERE tenant_id = $1 AND order_id = $2
             ORDER BY id DESC
@@ -2612,6 +2774,9 @@ app.get('/api/menu/order/:orderId/status', async (req, res) => {
         }
 
         const row = q.rows[0];
+        if (!tokenMatches(row.edit_token, req.headers['x-edit-token'])) {
+            return res.status(404).json({ error: 'الطلب غير موجود' });
+        }
         const status = row.kitchen_status || 'pending';
         res.json({
             success: true,
@@ -3520,7 +3685,7 @@ app.post('/api/attendance/import', isAuthenticated, isAdmin, async (req, res) =>
 });
 
 // جلب وحفظ إعدادات جهاز البصمة للفرع
-app.get('/api/attendance/device-config', isAuthenticated, async (req, res) => {
+app.get('/api/attendance/device-config', isAuthenticated, isAdmin, async (req, res) => {
     try {
         let q = await pool.query('SELECT * FROM fingerprint_devices WHERE tenant_id = $1 LIMIT 1', [req.tenantId]);
         if (q.rows.length === 0) {
@@ -3539,7 +3704,7 @@ app.get('/api/attendance/device-config', isAuthenticated, async (req, res) => {
             ipAddress: d.ip_address || '',
             port: d.port || 4370,
             serialNumber: d.serial_number || '',
-            apiKey: d.api_key || '',
+            apiKeySet: Boolean(d.api_key),
             isActive: d.is_active !== false,
             lastSyncAt: d.last_sync_at,
             webhookUrl: `${req.protocol}://${req.get('host')}/api/attendance/webhook`,
@@ -3579,24 +3744,41 @@ app.put('/api/attendance/device-config', isAuthenticated, isAdmin, async (req, r
             typeof isActive === 'boolean' ? isActive : true
         ]);
 
-        res.json({ success: true, config: q.rows[0] });
+        const saved = q.rows[0];
+        const { api_key, ...safeConfig } = saved;
+        res.json({ success: true, config: { ...safeConfig, apiKeySet: Boolean(api_key) } });
     } catch (err) {
         res.status(500).json({ error: 'خطأ في حفظ إعدادات جهاز البصمة' });
     }
 });
 
 // Webhook مباشر لاستقبال البصمة من جهاز الشبكة أو برنامج وسيط (Bridge)
+app.post('/api/attendance/device-config/rotate-key', isAuthenticated, isAdmin, async (req, res) => {
+    try {
+        const apiKey = crypto.randomBytes(32).toString('hex');
+        const updated = await pool.query(`
+            INSERT INTO fingerprint_devices (tenant_id, api_key)
+            VALUES ($1, $2)
+            ON CONFLICT (tenant_id) DO UPDATE SET api_key = $2, updated_at = NOW()
+            RETURNING id
+        `, [req.tenantId, apiKey]);
+        res.json({ success: true, apiKey, apiKeySet: true });
+    } catch (err) {
+        res.status(500).json({ error: 'خطأ في تجديد مفتاح جهاز البصمة' });
+    }
+});
+
 app.post('/api/attendance/webhook', async (req, res) => {
     try {
         const apiKey = String(req.headers['x-device-key'] || req.query.key || req.body?.apiKey || '').trim();
         const serialNumber = String(req.body?.serialNumber || req.body?.sn || req.query.sn || '').trim();
-        if (!apiKey && !serialNumber) {
-            return res.status(401).json({ error: 'مفتاح الجهاز (x-device-key) أو السيريال مطلوب' });
+        if (!apiKey) {
+            return res.status(401).json({ error: 'مفتاح الجهاز (x-device-key) مطلوب' });
         }
 
         const devQ = await pool.query(
-            `SELECT * FROM fingerprint_devices WHERE is_active = TRUE AND ((api_key <> '' AND api_key = $1) OR (serial_number <> '' AND serial_number = $2)) LIMIT 1`,
-            [apiKey, serialNumber]
+            `SELECT * FROM fingerprint_devices WHERE is_active = TRUE AND api_key <> '' AND api_key = $1 LIMIT 1`,
+            [apiKey]
         );
         if (devQ.rows.length === 0) {
             return res.status(403).json({ error: 'جهاز البصمة غير مصرح به' });
@@ -3679,12 +3861,14 @@ app.post('/api/checkout', isAuthenticated, async (req, res) => {
             return res.status(400).json({ error: 'السلة فارغة' });
         }
 
-        // التحقق من صلاحية الخصم إن وجد خصم
-        if ((Number(discountAmount) > 0 || Number(discountValue) > 0) && req.session?.role !== 'admin' && req.session?.role !== 'super_admin') {
-            const perms = normalizePermissions(req.session?.permissions, req.session?.role);
-            if (!perms.canGiveDiscount) {
-                return res.status(403).json({ error: 'ليس لديك صلاحية منح خصومات' });
-            }
+        const requestedPriceOverride = Array.isArray(items) && items.some((item) =>
+            item?.useCustomPrice === true || item?.use_custom_price === true ||
+            Number(item?.itemDiscount ?? item?.item_discount ?? 0) > 0
+        );
+        const canOverridePrices = req.session?.role === 'admin' || req.session?.role === 'super_admin' ||
+            normalizePermissions(req.session?.permissions, req.session?.role).canGiveDiscount === true;
+        if ((Number(discountAmount) > 0 || Number(discountValue) > 0 || requestedPriceOverride) && !canOverridePrices) {
+            return res.status(403).json({ error: 'ليس لديك صلاحية منح خصومات أو تعديل أسعار الأصناف' });
         }
 
         // التحقق من وجود شيفت نشط للفرع
@@ -3700,6 +3884,7 @@ app.post('/api/checkout', isAuthenticated, async (req, res) => {
 
         const activeShift = shiftQ.rows[0];
         await client.query('BEGIN');
+        await lockAndCheckTableAvailability(client, req.tenantId, table || 'طاولة 1');
 
         const { order } = await processOrderCheckoutTransaction({
             client,
@@ -3722,6 +3907,7 @@ app.post('/api/checkout', isAuthenticated, async (req, res) => {
             customerPhone,
             dueDate,
             initialPayment,
+            allowPriceOverrides: canOverridePrices,
             createdBy: req.session?.user || null,
             deductRawMaterialsForOrder,
         });
@@ -3731,7 +3917,8 @@ app.post('/api/checkout', isAuthenticated, async (req, res) => {
     } catch (err) {
         await client.query('ROLLBACK');
         console.error('Error completing order:', err);
-        res.status(500).json({ error: 'حدث خطأ أثناء إتمام الطلب' });
+        const statusCode = err.statusCode || 500;
+        res.status(statusCode).json({ error: err.statusCode ? err.message : 'حدث خطأ أثناء إتمام الطلب' });
     } finally {
         client.release();
     }
@@ -3835,7 +4022,7 @@ app.post('/api/kitchen/orders/:orderId/print', isAuthenticated, async (req, res)
 
 // بوابة وكيل الطباعة المحلي (Local Print Agent Polling & Acknowledgement)
 app.get('/api/print-agent/jobs', async (req, res) => {
-    const printKey = String(req.headers['x-print-key'] || req.query.key || '').trim();
+    const printKey = String(req.headers['x-print-key'] || '').trim();
     if (!printKey) {
         return res.status(401).json({ error: 'مفتاح وكيل الطباعة مطلوب (x-print-key)' });
     }
@@ -3901,7 +4088,7 @@ app.get('/api/print-agent/jobs', async (req, res) => {
 
 app.post('/api/print-agent/jobs/:jobId/ack', async (req, res) => {
     try {
-        const printKey = String(req.headers['x-print-key'] || req.query.key || req.body?.key || '').trim();
+        const printKey = String(req.headers['x-print-key'] || '').trim();
         const jobId = parsePositiveInt(req.params.jobId);
         if (!printKey) return res.status(401).json({ error: 'مفتاح وكيل الطباعة مطلوب' });
         if (!jobId) return res.status(400).json({ error: 'معرف المهمة غير صالح' });
@@ -4086,6 +4273,15 @@ app.put('/api/orders/:orderId', isAuthenticated, async (req, res) => {
             return res.status(400).json({ error: 'لا يمكن تعديل الطلب بعد استلامه من الباريستا' });
         }
 
+        const requestedPriceOverride = items.some((item) => item?.useCustomPrice === true || item?.use_custom_price === true || Number(item?.itemDiscount ?? item?.item_discount ?? 0) > 0);
+        const canOverridePrices = req.session?.role === 'admin' || req.session?.role === 'super_admin' ||
+            normalizePermissions(req.session?.permissions, req.session?.role).canGiveDiscount === true;
+        if (requestedPriceOverride && !canOverridePrices) {
+            await client.query('ROLLBACK');
+            return res.status(403).json({ error: 'ليس لديك صلاحية منح خصومات أو تعديل أسعار الأصناف' });
+        }
+
+        await lockAndCheckTableAvailability(client, req.tenantId, table || existing.table_name, existing.id);
         const oldItems = typeof existing.items === 'string' ? JSON.parse(existing.items) : (existing.items || []);
         for (const it of oldItems) {
             const pId = parseInt(it.id, 10);
@@ -4108,23 +4304,37 @@ app.put('/api/orders/:orderId', isAuthenticated, async (req, res) => {
                 await client.query('ROLLBACK');
                 return res.status(400).json({ error: 'بيانات الأصناف غير صالحة' });
             }
-            const basePrice = Number(it.price) || 0;
-            const customPrice = it.useCustomPrice && it.customPrice != null ? Number(it.customPrice) : basePrice;
-            const itemDiscount = Number(it.itemDiscount) || 0;
-            const effectiveUnit = Math.max(0, customPrice - itemDiscount);
-            subtotal += effectiveUnit * qty;
+            const productQ = await client.query(
+                `SELECT product_code, name, category, price::float, cost_price::float,
+                        COALESCE(wholesale_price, 0)::float as wholesale_price,
+                        COALESCE(wholesale_of_wholesale_price, 0)::float as wholesale_of_wholesale_price
+                 FROM products WHERE tenant_id = $1 AND product_code = $2 FOR UPDATE`,
+                [req.tenantId, pId]
+            );
+            const product = productQ.rows[0];
+            const isSyntheticNote = pId === 9999 && String(it.name || '').startsWith('ملاحظة:');
+            if (!product && !isSyntheticNote) {
+                await client.query('ROLLBACK');
+                return res.status(400).json({ error: 'أحد الأصناف غير موجود في الفرع الحالي' });
+            }
+            const linePricing = isSyntheticNote
+                ? { unitPrice: 0, netUnitPrice: 0, itemDiscount: 0, itemCost: 0, priceType: 'RETAIL', useCustomPrice: false }
+                : resolveCheckoutLinePrice(product, it, { allowPriceOverrides: canOverridePrices, fallbackPriceType: existing.price_type || 'RETAIL' });
+            subtotal += linePricing.netUnitPrice * qty;
 
             normalizedItems.push({
                 id: pId,
-                name: String(it.name || ''),
-                price: basePrice,
-                costPrice: Number(it.costPrice) || 0,
-                category: String(it.category || ''),
+                name: product?.name || String(it.name || ''),
+                price: linePricing.netUnitPrice,
+                original_price: linePricing.unitPrice,
+                costPrice: linePricing.itemCost,
+                category: product?.category || String(it.category || ''),
                 qty,
                 note: String(it.note || ''),
-                useCustomPrice: Boolean(it.useCustomPrice),
-                customPrice: it.customPrice != null ? Number(it.customPrice) : null,
-                itemDiscount,
+                useCustomPrice: linePricing.useCustomPrice,
+                customPrice: linePricing.useCustomPrice ? linePricing.unitPrice : null,
+                itemDiscount: linePricing.itemDiscount,
+                priceType: linePricing.priceType,
             });
 
             await client.query(
@@ -4560,6 +4770,8 @@ app.use(createDraftsRouter({
     isAuthenticated,
     parsePositiveInt,
     deductRawMaterialsForOrder,
+    canOverridePrices: (req) => req.session?.role === 'admin' || req.session?.role === 'super_admin' ||
+        normalizePermissions(req.session?.permissions, req.session?.role).canGiveDiscount === true,
     broadcastTenantEvent: noopBroadcast,
 }));
 app.use(createReturnsRouter({
@@ -4795,6 +5007,5 @@ app.listen(PORT, () => {
     console.log(`👉 5. Print QR Stands:            http://localhost:${PORT}/qr`);
     console.log('------------------------------------------------------------------------');
     console.log(`🐘 Database: PostgreSQL Connected Successfully`);
-    console.log(`👑 Super Admin Login: username: abosamir  |  password: 888999Is*!`);
     console.log('========================================================================\n');
 });

@@ -14,7 +14,7 @@ class ForgotPasswordScreen extends StatefulWidget {
 }
 
 class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
-  final _phone = TextEditingController();
+  final _username = TextEditingController();
   final _code = TextEditingController();
   final _pw1 = TextEditingController();
   final _pw2 = TextEditingController();
@@ -25,7 +25,7 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
   @override
   void dispose() {
-    for (final c in [_phone, _code, _pw1, _pw2]) {
+    for (final c in [_username, _code, _pw1, _pw2]) {
       c.dispose();
     }
     super.dispose();
@@ -39,7 +39,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   Future<void> _requestCode() async {
     setState(() => _busy = true);
     try {
-      final d = await Api.instance.post('/api/forgot/request', {'phone': _phone.text});
+      final d = await Api.instance
+          .post('/api/forgot/request', {'username': _username.text.trim()});
       setState(() => _step = 2);
       _show((d['message'] ?? '').toString(), ok: true);
     } on ApiException catch (e) {
@@ -51,13 +52,16 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
   Future<void> _reset() async {
     if (_pw1.text != _pw2.text) {
-      return _show(context.tr('كلمتا المرور غير متطابقتين', 'Passwords do not match'), ok: false);
+      return _show(
+          context.tr('كلمتا المرور غير متطابقتين', 'Passwords do not match'),
+          ok: false);
     }
-    final redirectMsg = context.tr('جاري تحويلك لتسجيل الدخول...', 'Redirecting to sign in...');
+    final redirectMsg =
+        context.tr('جاري تحويلك لتسجيل الدخول...', 'Redirecting to sign in...');
     setState(() => _busy = true);
     try {
       final d = await Api.instance.post('/api/forgot/reset', {
-        'phone': _phone.text,
+        'username': _username.text.trim(),
         'code': _code.text,
         'newPassword': _pw1.text,
       });
@@ -107,13 +111,20 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                       Container(
                         width: 36,
                         height: 36,
-                        decoration: BoxDecoration(color: c.primary, borderRadius: BorderRadius.circular(10)),
-                        child: Icon(Icons.coffee_rounded, size: 20, color: c.onPrimary),
+                        decoration: BoxDecoration(
+                            color: c.primary,
+                            borderRadius: BorderRadius.circular(10)),
+                        child: Icon(Icons.coffee_rounded,
+                            size: 20, color: c.onPrimary),
                       ),
                       const SizedBox(width: 8),
                       Text(
                         'ASCS Cafe',
-                        style: TextStyle(fontFamily: 'Cairo', fontSize: 16, fontWeight: FontWeight.w700, color: c.primary),
+                        style: TextStyle(
+                            fontFamily: 'Cairo',
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: c.primary),
                       ),
                     ],
                   ),
@@ -144,28 +155,37 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                                   color: c.primary,
                                   borderRadius: BorderRadius.circular(14),
                                 ),
-                                child: Icon(Icons.lock_reset_rounded, size: 26, color: c.onPrimary),
+                                child: Icon(Icons.lock_reset_rounded,
+                                    size: 26, color: c.onPrimary),
                               ),
                             ),
                             const SizedBox(height: 14),
                             Text(
-                              context.tr('استعادة كلمة المرور', 'Reset Password'),
+                              context.tr(
+                                  'استعادة كلمة المرور', 'Reset Password'),
                               textAlign: TextAlign.center,
-                              style: TextStyle(fontFamily: 'Cairo', color: c.onSurface, fontSize: 22, fontWeight: FontWeight.w700),
+                              style: TextStyle(
+                                  fontFamily: 'Cairo',
+                                  color: c.onSurface,
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w700),
                             ),
                             const SizedBox(height: 6),
                             Text(
                               _step == 1
                                   ? context.tr(
-                                      'اكتب رقم الموبايل المسجّل في حسابك وهنبعتلك كود تأكيد من 6 أرقام.',
-                                      'Enter your registered phone number to receive a 6-digit verification code.',
+                                      'اكتب اسم المستخدم المسجّل في حسابك. إذا كان له بريد إلكتروني، سنرسل إليه رمزاً من 6 أرقام.',
+                                      'Enter your username. If it has a registered email, we will send a 6-digit code there.',
                                     )
                                   : context.tr(
                                       'دخّل الكود اللي وصلك وكلمة المرور الجديدة. الكود صالح 10 دقائق.',
                                       'Enter the verification code and your new password. Code expires in 10 minutes.',
                                     ),
                               textAlign: TextAlign.center,
-                              style: TextStyle(fontFamily: 'Tajawal', color: c.onSurfaceVariant, height: 1.5),
+                              style: TextStyle(
+                                  fontFamily: 'Tajawal',
+                                  color: c.onSurfaceVariant,
+                                  height: 1.5),
                             ),
                             const SizedBox(height: 18),
                             if (_msg != null)
@@ -175,9 +195,13 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                                 decoration: BoxDecoration(
                                   color: _ok
                                       ? c.successContainer
-                                      : (isDark ? const Color(0xFF421015) : const Color(0xFFFEE2E2)),
+                                      : (isDark
+                                          ? const Color(0xFF421015)
+                                          : const Color(0xFFFEE2E2)),
                                   borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(color: (_ok ? c.success : c.error).withValues(alpha: 0.5)),
+                                  border: Border.all(
+                                      color: (_ok ? c.success : c.error)
+                                          .withValues(alpha: 0.5)),
                                 ),
                                 child: Text(
                                   _msg!,
@@ -189,13 +213,17 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                                 ),
                               ),
                             if (_step == 1) ...[
-                              _label(context, context.tr('رقم الموبايل', 'Phone Number')),
+                              _label(context,
+                                  context.tr('اسم المستخدم', 'Username')),
                               TextField(
-                                controller: _phone,
-                                keyboardType: TextInputType.phone,
-                                textDirection: TextDirection.ltr,
-                                textAlign: TextAlign.right,
-                                decoration: const InputDecoration(hintText: '01012345678', prefixIcon: Icon(Icons.phone_iphone_rounded, size: 18)),
+                                controller: _username,
+                                textInputAction: TextInputAction.done,
+                                decoration: InputDecoration(
+                                    hintText: context.tr('أدخل اسم المستخدم...',
+                                        'Enter username...'),
+                                    prefixIcon: const Icon(
+                                        Icons.person_outline_rounded,
+                                        size: 18)),
                                 onSubmitted: (_) => _requestCode(),
                               ),
                               const SizedBox(height: 18),
@@ -203,37 +231,59 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                                 height: 46,
                                 child: ElevatedButton(
                                   onPressed: _busy ? null : _requestCode,
-                                  child: Text(context.tr('إرسال الكود', 'Send Code')),
+                                  child: Text(
+                                      context.tr('إرسال الكود', 'Send Code')),
                                 ),
                               ),
                             ] else ...[
-                              _label(context, context.tr('كود التأكيد', 'Verification Code')),
+                              _label(
+                                  context,
+                                  context.tr(
+                                      'كود التأكيد', 'Verification Code')),
                               TextField(
                                 controller: _code,
                                 maxLength: 6,
                                 keyboardType: TextInputType.number,
-                                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                                inputFormatters: [
+                                  FilteringTextInputFormatter.digitsOnly
+                                ],
                                 textAlign: TextAlign.center,
                                 textDirection: TextDirection.ltr,
-                                style: const TextStyle(fontFamily: 'Source Code Pro', letterSpacing: 8, fontSize: 20),
-                                decoration: const InputDecoration(hintText: '••••••', counterText: ''),
+                                style: const TextStyle(
+                                    fontFamily: 'Source Code Pro',
+                                    letterSpacing: 8,
+                                    fontSize: 20),
+                                decoration: const InputDecoration(
+                                    hintText: '••••••', counterText: ''),
                               ),
                               const SizedBox(height: 12),
-                              _label(context, context.tr('كلمة المرور الجديدة', 'New Password')),
+                              _label(
+                                  context,
+                                  context.tr(
+                                      'كلمة المرور الجديدة', 'New Password')),
                               TextField(
                                 controller: _pw1,
                                 obscureText: true,
-                                decoration: InputDecoration(hintText: context.tr('8 حروف على الأقل', 'At least 8 characters')),
+                                decoration: InputDecoration(
+                                    hintText: context.tr('8 حروف على الأقل',
+                                        'At least 8 characters')),
                               ),
                               const SizedBox(height: 12),
-                              _label(context, context.tr('تأكيد كلمة المرور', 'Confirm Password')),
-                              TextField(controller: _pw2, obscureText: true, onSubmitted: (_) => _reset()),
+                              _label(
+                                  context,
+                                  context.tr(
+                                      'تأكيد كلمة المرور', 'Confirm Password')),
+                              TextField(
+                                  controller: _pw2,
+                                  obscureText: true,
+                                  onSubmitted: (_) => _reset()),
                               const SizedBox(height: 18),
                               SizedBox(
                                 height: 46,
                                 child: ElevatedButton(
                                   onPressed: _busy ? null : _reset,
-                                  child: Text(context.tr('تغيير كلمة المرور', 'Update Password')),
+                                  child: Text(context.tr(
+                                      'تغيير كلمة المرور', 'Update Password')),
                                 ),
                               ),
                               TextButton(
@@ -241,13 +291,16 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
                                   _step = 1;
                                   _msg = null;
                                 }),
-                                child: Text(context.tr('تغيير الرقم / إرسال كود جديد', 'Change number / resend code')),
+                                child: Text(context.tr(
+                                    'تغيير اسم المستخدم / إرسال رمز جديد',
+                                    'Change username / resend code')),
                               ),
                             ],
                             const SizedBox(height: 8),
                             TextButton(
                               onPressed: () => context.go('/login'),
-                              child: Text(context.tr('العودة لتسجيل الدخول', 'Back to Sign In')),
+                              child: Text(context.tr(
+                                  'العودة لتسجيل الدخول', 'Back to Sign In')),
                             ),
                           ],
                         ),

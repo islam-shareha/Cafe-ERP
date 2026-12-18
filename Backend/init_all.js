@@ -13,7 +13,10 @@ async function setup() {
     const host = process.env.PGHOST || 'localhost';
     const port = parseInt(process.env.PGPORT || '5432', 10);
     const user = process.env.PGUSER || 'postgres';
-    const password = process.env.PGPASSWORD || '123456';
+    const password = process.env.PGPASSWORD;
+    if (!password) {
+        throw new Error('PGPASSWORD is required by init_all.js. Set it in Backend/.env before creating the database.');
+    }
     const dbName = process.env.PGDATABASE || 'cafe_db';
     if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,62}$/.test(dbName)) {
         throw new Error(`Invalid database name: ${dbName}`);

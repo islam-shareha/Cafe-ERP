@@ -31,8 +31,6 @@ class AppConfig {
 
   static const double taxRate = 0.10;
   static const String cafeName = 'ASCS Cafe';
-  static const String mainAdmin = 'abosamir';
-
   static String mediaUrl(String raw) {
     final trimmed = raw.trim();
     if (trimmed.isEmpty) return '';

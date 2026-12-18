@@ -19,7 +19,7 @@ const pool = process.env.DATABASE_URL
         host: process.env.PGHOST || 'localhost',
         port: parseInt(process.env.PGPORT || '5432', 10),
         user: process.env.PGUSER || 'postgres',
-        password: process.env.PGPASSWORD || '123456',
+        password: process.env.PGPASSWORD,
         database: process.env.PGDATABASE || 'cafe_db',
     });
 
@@ -206,6 +206,7 @@ export async function initDb(dbPool = pool) {
                 password VARCHAR(255) NOT NULL,
                 role VARCHAR(50) NOT NULL DEFAULT 'cashier',
                 phone VARCHAR(50),
+                email VARCHAR(254),
                 tenant_id INTEGER REFERENCES tenants(id) ON DELETE SET NULL,
                 is_active BOOLEAN DEFAULT TRUE,
                 permissions JSONB DEFAULT '{}'::jsonb,
@@ -213,6 +214,7 @@ export async function initDb(dbPool = pool) {
             );
             ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE;
             ALTER TABLE users ADD COLUMN IF NOT EXISTS permissions JSONB DEFAULT '{}'::jsonb;
+            ALTER TABLE users ADD COLUMN IF NOT EXISTS email VARCHAR(254);
             CREATE INDEX IF NOT EXISTS idx_users_username ON users(username);
             CREATE INDEX IF NOT EXISTS idx_users_tenant ON users(tenant_id);
         `);
@@ -229,7 +231,18 @@ export async function initDb(dbPool = pool) {
             );
         `);
 
-        // 4. جدول المنتجات مرتبط بكل فرع / مستأجر
+        // 4. جدول محاولات تسجيل الدخول، مخزن في قاعدة البيانات ليبقى القفل بعد إعادة التشغيل
+        await dbPool.query(`
+            CREATE TABLE IF NOT EXISTS login_attempts (
+                username_key VARCHAR(150) PRIMARY KEY,
+                failed_attempts INTEGER NOT NULL DEFAULT 0,
+                locked_until TIMESTAMP WITH TIME ZONE,
+                updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+            );
+            CREATE INDEX IF NOT EXISTS idx_login_attempts_updated_at ON login_attempts(updated_at);
+        `);
+
+        // 5. جدول المنتجات مرتبط بكل فرع / مستأجر
         await dbPool.query(`
             CREATE TABLE IF NOT EXISTS products (
                 id SERIAL PRIMARY KEY,
@@ -296,6 +309,7 @@ export async function initDb(dbPool = pool) {
                 material_deductions JSONB NOT NULL DEFAULT '[]',
                 kitchen_status VARCHAR(30) NOT NULL DEFAULT 'pending',
                 kitchen_ready_at TIMESTAMP WITH TIME ZONE,
+                table_closed_at TIMESTAMP WITH TIME ZONE,
                 edit_token VARCHAR(100),
                 customer_reviewed BOOLEAN NOT NULL DEFAULT FALSE,
                 created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
@@ -313,6 +327,21 @@ export async function initDb(dbPool = pool) {
             ALTER TABLE orders ADD COLUMN IF NOT EXISTS discount_type VARCHAR(20) DEFAULT 'percent';
             ALTER TABLE orders ADD COLUMN IF NOT EXISTS tax_rate NUMERIC(5, 4) DEFAULT 0.10;
             ALTER TABLE orders ADD COLUMN IF NOT EXISTS returned_amount NUMERIC(10, 2) DEFAULT 0;
+            DO $$
+            BEGIN
+                IF NOT EXISTS (
+                    SELECT 1 FROM information_schema.columns
+                    WHERE table_schema = current_schema()
+                      AND table_name = 'orders'
+                      AND column_name = 'table_closed_at'
+                ) THEN
+                    ALTER TABLE orders ADD COLUMN IF NOT EXISTS table_closed_at TIMESTAMP WITH TIME ZONE;
+                    UPDATE orders
+                    SET table_closed_at = NOW()
+                    WHERE COALESCE(date_full, created_at) < NOW() - INTERVAL '6 hours';
+                END IF;
+            END
+            $$;
             ALTER TABLE orders ADD COLUMN IF NOT EXISTS customer_name VARCHAR(150);
             ALTER TABLE orders ADD COLUMN IF NOT EXISTS customer_phone VARCHAR(50);
             ALTER TABLE orders ADD COLUMN IF NOT EXISTS is_paid BOOLEAN DEFAULT TRUE;
@@ -322,6 +351,7 @@ export async function initDb(dbPool = pool) {
             CREATE INDEX IF NOT EXISTS idx_orders_tenant ON orders(tenant_id);
             CREATE INDEX IF NOT EXISTS idx_orders_order_id ON orders(order_id);
             CREATE INDEX IF NOT EXISTS idx_orders_tenant_kitchen ON orders(tenant_id, kitchen_status, date_full);
+            CREATE INDEX IF NOT EXISTS idx_orders_open_tables ON orders(tenant_id, table_name) WHERE table_closed_at IS NULL;
         `);
 
         // 6.1 جدول طابور طباعة المطبخ المباشر (Direct Print Queue via Local Print Agent)
@@ -537,10 +567,13 @@ export async function initDb(dbPool = pool) {
                 customer_name VARCHAR(150) NOT NULL,
                 customer_phone VARCHAR(50) NOT NULL,
                 status VARCHAR(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'confirmed', 'rejected', 'cancelled')),
+                status_token VARCHAR(64),
                 manager_notes TEXT,
                 created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
                 updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
             );
+            ALTER TABLE table_reservations ADD COLUMN IF NOT EXISTS status_token VARCHAR(64);
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_table_reservations_status_token ON table_reservations(status_token) WHERE status_token IS NOT NULL;
             CREATE INDEX IF NOT EXISTS idx_reservations_tenant_status ON table_reservations(tenant_id, status, reservation_date, reservation_time);
             CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_active_table_reservation
                 ON table_reservations (tenant_id, table_id, reservation_date, reservation_time)
@@ -839,18 +872,25 @@ export async function initDb(dbPool = pool) {
             defaultTenantId = tenantCheck.rows[0].id;
         }
 
-        // إعداد وتحديث المستخدمين المطلوبين:
-        // 1. Super Admin: abosamir / 888999Is*! (صلاحية كاملة + Multi-Tenant)
-        // 2. Admin: islam / 12345678 (أدمن عادي تحت السوبر أدمن)
-        // 3. Cashier: mohamed / 12345678 (كاشير)
+        const existingSuperAdmin = await dbPool.query("SELECT id FROM users WHERE role = 'super_admin' LIMIT 1");
+        if (existingSuperAdmin.rows.length === 0) {
+            const superAdminUsername = String(process.env.SEED_SUPERADMIN_USERNAME || '').trim();
+            const superAdminPassword = String(process.env.SEED_SUPERADMIN_PASSWORD || '');
+            if (superAdminUsername.length < 3) {
+                throw new Error('SEED_SUPERADMIN_USERNAME is required to provision the first super-admin account.');
+            }
+            if (superAdminPassword.length < 12 || /^(replace|change)[_-]/i.test(superAdminPassword)) {
+                throw new Error('SEED_SUPERADMIN_PASSWORD (at least 12 characters) is required to provision the first super-admin account.');
+            }
+            const superAdminHash = await bcrypt.hash(superAdminPassword, 10);
+            await dbPool.query(
+                `INSERT INTO users (username, password, role, tenant_id, phone, is_active)
+                 VALUES ($1, $2, 'super_admin', $3, $4, TRUE)`,
+                [superAdminUsername, superAdminHash, defaultTenantId, '01000000001']
+            );
+        }
+
         const usersToSeed = [
-            {
-                username: 'abosamir',
-                passwordPlain: '888999Is*!',
-                role: 'super_admin',
-                tenant_id: defaultTenantId,
-                phone: '01000000001'
-            },
             {
                 username: 'islam',
                 passwordPlain: '12345678',
@@ -868,7 +908,8 @@ export async function initDb(dbPool = pool) {
         ];
 
         for (const u of usersToSeed) {
-            const existing = await dbPool.query('SELECT * FROM users WHERE username = $1', [u.username]);
+            const existing = await dbPool.query('SELECT id FROM users WHERE username = $1', [u.username]);
+            if (!u.passwordPlain) continue;
             const hashedPassword = await bcrypt.hash(u.passwordPlain, 10);
 
             if (existing.rows.length === 0) {
@@ -878,15 +919,6 @@ export async function initDb(dbPool = pool) {
                     [u.username, hashedPassword, u.role, u.tenant_id, u.phone]
                 );
                 console.log(`✅ Created account: ${u.username} (${u.role}) successfully.`);
-            } else if (u.username === 'abosamir') {
-                // ضمان مطابقة بيانات السوبر أدمن الرئيسي دائماً (الباسورد والصلاحية)
-                await dbPool.query(
-                    `UPDATE users 
-                     SET password = $1, role = 'super_admin', tenant_id = COALESCE(tenant_id, $2), is_active = TRUE
-                     WHERE username = 'abosamir'`,
-                    [hashedPassword, u.tenant_id]
-                );
-                console.log(`ℹ️ Verified and updated super_admin account: abosamir`);
             }
         }
 

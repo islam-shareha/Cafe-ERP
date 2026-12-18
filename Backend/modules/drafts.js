@@ -1,8 +1,32 @@
 import express from 'express';
+import crypto from 'node:crypto';
 import { buildKitchenTicketPayload, enqueueKitchenPrintJobIfEnabled } from './kitchen_print_queue.js';
 
 function r2(n) {
     return Number((Number(n) || 0).toFixed(2));
+}
+
+export function resolveCheckoutLinePrice(product, item, { allowPriceOverrides = false, fallbackPriceType = 'RETAIL' } = {}) {
+    const type = String(item.priceType || item.price_type || fallbackPriceType || 'RETAIL').toUpperCase();
+    const retail = Number(product?.price) || 0;
+    const wholesale = Number(product?.cost_price) > 0 ? Number(product.cost_price) : (Number(product?.wholesale_price) > 0 ? Number(product.wholesale_price) : retail);
+    const wholesaleOfWholesale = Number(product?.wholesale_of_wholesale_price) > 0 ? Number(product.wholesale_of_wholesale_price) : (Number(product?.wholesale_price) > 0 ? Number(product.wholesale_price) : retail);
+    const storedPrice = type === 'WHOLESALE' ? wholesale : type === 'WHOLESALE_OF_WHOLESALE' ? wholesaleOfWholesale : retail;
+    const wantsCustomPrice = Boolean(item.useCustomPrice ?? item.use_custom_price ?? false);
+    let unitPrice = storedPrice;
+    if (allowPriceOverrides && wantsCustomPrice) {
+        const custom = Number(item.customPrice ?? item.price);
+        if (Number.isFinite(custom) && custom >= 0) unitPrice = custom;
+    }
+    const itemDiscount = allowPriceOverrides ? Math.max(0, Number(item.itemDiscount ?? item.item_discount ?? 0) || 0) : 0;
+    return {
+        unitPrice,
+        netUnitPrice: Math.max(0, r2(unitPrice - itemDiscount)),
+        itemDiscount,
+        itemCost: Number(product?.cost_price) || 0,
+        priceType: type,
+        useCustomPrice: allowPriceOverrides && wantsCustomPrice,
+    };
 }
 
 function extractTableKey(rawTable) {
@@ -24,6 +48,10 @@ export function sanitizeDraftPayload(body = {}) {
             costPrice: Math.max(0, Number(it.cost_price ?? it.costPrice ?? 0) || 0),
             category: String(it.category || '').trim(),
             image_url: String(it.image_url ?? it.imageUrl ?? ''),
+            useCustomPrice: it.useCustomPrice === true || it.use_custom_price === true,
+            customPrice: it.customPrice != null && Number.isFinite(Number(it.customPrice)) ? Math.max(0, Number(it.customPrice)) : null,
+            itemDiscount: Number.isFinite(Number(it.itemDiscount ?? it.item_discount)) ? Math.max(0, Number(it.itemDiscount ?? it.item_discount)) : 0,
+            priceType: String(it.priceType || it.price_type || 'RETAIL').toUpperCase(),
             qty: Math.max(1, parseInt(it.qty, 10) || 1),
             note: String(it.note || '').trim(),
         }))
@@ -71,6 +99,7 @@ export async function processOrderCheckoutTransaction({
     dueDate = null,
     initialPayment = 0,
     createdBy = null,
+    allowPriceOverrides = false,
     deductRawMaterialsForOrder,
 }) {
     const enrichedItems = [];
@@ -97,28 +126,29 @@ export async function processOrderCheckoutTransaction({
             );
         }
 
-        const itemCost = item.cost_price !== undefined && item.cost_price !== null && !Number.isNaN(parseFloat(item.cost_price))
-            ? parseFloat(item.cost_price)
-            : (item.costPrice !== undefined && item.costPrice !== null && !Number.isNaN(parseFloat(item.costPrice))
-                ? parseFloat(item.costPrice)
-                : (prod ? (parseFloat(prod.cost_price) || 0) : 0));
-        let itemPrice = parseFloat(item.price) || (prod ? prod.price : 0);
-        const itemDiscount = Math.max(0, Number(item.itemDiscount ?? item.item_discount ?? 0) || 0);
-        const netUnitPrice = Math.max(0, r2(itemPrice - itemDiscount));
-        computedSubtotal += netUnitPrice * qty;
+        const isSyntheticNote = prodCode === 9999 && String(item.name || '').startsWith('ملاحظة:');
+        if (!prod && !isSyntheticNote) {
+            const error = new Error('أحد الأصناف غير موجود في الفرع الحالي');
+            error.statusCode = 400;
+            throw error;
+        }
+        const linePricing = isSyntheticNote
+            ? { unitPrice: 0, netUnitPrice: 0, itemDiscount: 0, itemCost: 0, priceType: 'RETAIL', useCustomPrice: false }
+            : resolveCheckoutLinePrice(prod, item, { allowPriceOverrides, fallbackPriceType: priceType });
+        computedSubtotal += linePricing.netUnitPrice * qty;
 
         enrichedItems.push({
             ...item,
             id: prodCode || item.id,
             qty,
             category: prod ? prod.category : (item.category || ''),
-            cost_price: itemCost,
-            costPrice: itemCost,
-            price: netUnitPrice,
-            original_price: itemPrice,
-            item_discount: itemDiscount,
-            price_type: item.priceType || item.price_type || priceType || 'RETAIL',
-            use_custom_price: Boolean(item.useCustomPrice ?? item.use_custom_price ?? false),
+            cost_price: linePricing.itemCost,
+            costPrice: linePricing.itemCost,
+            price: linePricing.netUnitPrice,
+            original_price: linePricing.unitPrice,
+            price_type: linePricing.priceType,
+            use_custom_price: linePricing.useCustomPrice,
+            item_discount: linePricing.itemDiscount,
         });
     }
 
@@ -137,14 +167,12 @@ export async function processOrderCheckoutTransaction({
     const cafeName = tenantRow.name || 'ASCS Cafe';
     const initialKitchenStatus = tenantRow.kitchen_screen_enabled === false ? 'ready' : 'pending';
 
-    const subtotal = clientSubtotal !== undefined && !Number.isNaN(parseFloat(clientSubtotal))
-        ? r2(parseFloat(clientSubtotal))
-        : r2(computedSubtotal);
+    const subtotal = r2(computedSubtotal);
 
     const discountType = rawDiscountType === 'fixed' || discountIsPercent === false ? 'fixed' : 'percent';
-    const discountValue = Math.max(0, Number(rawDiscountValue) || 0);
+    const discountValue = allowPriceOverrides ? Math.max(0, Number(rawDiscountValue) || 0) : 0;
     let discountAmount = 0;
-    if (clientDiscountAmount !== undefined && !Number.isNaN(parseFloat(clientDiscountAmount))) {
+    if (allowPriceOverrides && clientDiscountAmount !== undefined && !Number.isNaN(parseFloat(clientDiscountAmount))) {
         discountAmount = r2(Math.min(subtotal, Math.max(0, parseFloat(clientDiscountAmount))));
     } else if (discountValue > 0 && subtotal > 0) {
         discountAmount = discountType === 'percent'
@@ -152,21 +180,15 @@ export async function processOrderCheckoutTransaction({
             : r2(Math.min(subtotal, discountValue));
     }
 
-    const effectiveTaxEnabled = taxEnabled !== undefined ? Boolean(taxEnabled) : Boolean(tenantRow.tax_enabled ?? true);
-    const effectiveTaxRate = rawTaxRate !== undefined && !Number.isNaN(parseFloat(rawTaxRate))
-        ? Math.max(0, Math.min(1, parseFloat(rawTaxRate)))
-        : (effectiveTaxEnabled ? (Number(tenantRow.tax_rate) || 0.10) : 0);
+    const effectiveTaxEnabled = Boolean(tenantRow.tax_enabled ?? true);
+    const effectiveTaxRate = effectiveTaxEnabled ? (Number(tenantRow.tax_rate) || 0.10) : 0;
 
     const afterDiscount = Math.max(0, r2(subtotal - discountAmount));
-    const tax = clientTax !== undefined && !Number.isNaN(parseFloat(clientTax))
-        ? r2(Math.max(0, parseFloat(clientTax)))
-        : (effectiveTaxEnabled ? r2(afterDiscount * effectiveTaxRate) : 0);
-    const total = clientTotal !== undefined && !Number.isNaN(parseFloat(clientTotal))
-        ? r2(Math.max(0, parseFloat(clientTotal)))
-        : r2(afterDiscount + tax);
+    const tax = effectiveTaxEnabled ? r2(afterDiscount * effectiveTaxRate) : 0;
+    const total = r2(afterDiscount + tax);
 
     const shiftOrderNumber = updatedShift.rows[0].order_counter;
-    const orderId = Date.now().toString().slice(-4);
+    const orderId = crypto.randomBytes(8).toString('hex').toUpperCase();
     const now = new Date();
     const timeStr = now.toLocaleTimeString('ar-EG');
 
@@ -279,6 +301,7 @@ export function createDraftsRouter({
     parsePositiveInt,
     deductRawMaterialsForOrder,
     broadcastTenantEvent,
+    canOverridePrices = () => false,
 }) {
     const router = express.Router();
 
@@ -426,6 +449,15 @@ export function createDraftsRouter({
                 await client.query('ROLLBACK');
                 return res.status(400).json({ error: 'المسودة فارغة' });
             }
+            const allowPriceOverrides = Boolean(canOverridePrices(req));
+            const requestedOverrides = Number(req.body?.discountValue ?? draft.discount_value ?? 0) > 0 || items.some((item) =>
+                item?.useCustomPrice === true || item?.use_custom_price === true ||
+                Number(item?.itemDiscount ?? item?.item_discount ?? 0) > 0
+            );
+            if (requestedOverrides && !allowPriceOverrides) {
+                await client.query('ROLLBACK');
+                return res.status(403).json({ error: 'ليس لديك صلاحية منح خصومات أو تعديل أسعار الأصناف' });
+            }
 
             const { order } = await processOrderCheckoutTransaction({
                 client,
@@ -437,7 +469,8 @@ export function createDraftsRouter({
                 discountValue: req.body?.discountValue !== undefined ? req.body.discountValue : Number(draft.discount_value || 0),
                 discountIsPercent: req.body?.discountIsPercent !== undefined ? req.body.discountIsPercent : Boolean(draft.discount_is_percent),
                 taxRate: req.body?.taxRate,
-                taxEnabled: req.body?.taxEnabled,
+                priceType: 'RETAIL',
+                allowPriceOverrides,
                 deductRawMaterialsForOrder,
             });
 
@@ -448,7 +481,7 @@ export function createDraftsRouter({
         } catch (err) {
             await client.query('ROLLBACK');
             console.error('Draft checkout error:', err);
-            res.status(500).json({ error: 'خطأ في إتمام الفاتورة المعلّقة' });
+            res.status(err.statusCode || 500).json({ error: err.statusCode ? err.message : 'خطأ في إتمام الفاتورة المعلّقة' });
         } finally {
             client.release();
         }

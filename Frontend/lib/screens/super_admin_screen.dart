@@ -20,7 +20,7 @@ class SuperAdminScreen extends StatefulWidget {
 class _SuperAdminScreenState extends State<SuperAdminScreen> {
   final _api = Api.instance;
 
-  final _loginUser = TextEditingController(text: 'abosamir');
+  final _loginUser = TextEditingController();
   final _loginPass = TextEditingController();
   bool _loginBusy = false;
   bool _loginHide = true;
@@ -71,10 +71,14 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
       ]);
 
       final usersData = results[0] as List;
-      _users = usersData.map((e) => AppUser.fromJson(e as Map<String, dynamic>)).toList();
+      _users = usersData
+          .map((e) => AppUser.fromJson(e as Map<String, dynamic>))
+          .toList();
 
       final tenantsData = results[1] as List;
-      _tenants = tenantsData.map((e) => Tenant.fromJson(e as Map<String, dynamic>)).toList();
+      _tenants = tenantsData
+          .map((e) => Tenant.fromJson(e as Map<String, dynamic>))
+          .toList();
 
       if (mounted) {
         context.read<AuthState>().loadTenants();
@@ -98,7 +102,9 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
     final u = _loginUser.text.trim();
     final p = _loginPass.text;
     if (u.isEmpty || p.isEmpty) {
-      setState(() => _loginError = context.tr('يرجى إدخال اسم المستخدم وكلمة المرور', 'Please enter username and password'));
+      setState(() => _loginError = context.tr(
+          'يرجى إدخال اسم المستخدم وكلمة المرور',
+          'Please enter username and password'));
       return;
     }
     setState(() {
@@ -112,7 +118,9 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
     } on ApiException catch (e) {
       if (mounted) setState(() => _loginError = e.message);
     } catch (_) {
-      if (mounted) setState(() => _loginError = context.tr('حدث خطأ أثناء الاتصال بالخادم', 'Server connection error'));
+      if (mounted)
+        setState(() => _loginError = context.tr(
+            'حدث خطأ أثناء الاتصال بالخادم', 'Server connection error'));
     } finally {
       if (mounted) setState(() => _loginBusy = false);
     }
@@ -120,12 +128,13 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
 
   Future<void> _toggleUserStatus(AppUser user) async {
     final currentUsername = context.read<AuthState>().username;
-    if (user.username == 'abosamir') {
-      snack(context, 'لا يمكن تعطيل حساب السوبر أدمن الرئيسي (abosamir)', error: true);
+    if (user.isSuperAdmin) {
+      snack(context, 'لا يمكن تعطيل حساب السوبر أدمن', error: true);
       return;
     }
     if (user.username == currentUsername && user.isActive) {
-      snack(context, 'لا يمكنك تعطيل حسابك الحالي المسجل به حالياً', error: true);
+      snack(context, 'لا يمكنك تعطيل حسابك الحالي المسجل به حالياً',
+          error: true);
       return;
     }
 
@@ -140,8 +149,11 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
 
     final ok = await guarded(
       context,
-      () => _api.put('/api/users/${Uri.encodeComponent(user.username)}/status', {'isActive': newStatus}),
-      success: newStatus ? 'تم تفعيل حساب ${user.username} بنجاح' : 'تم تعطيل حساب ${user.username} بنجاح',
+      () => _api.put('/api/users/${Uri.encodeComponent(user.username)}/status',
+          {'isActive': newStatus}),
+      success: newStatus
+          ? 'تم تفعيل حساب ${user.username} بنجاح'
+          : 'تم تعطيل حساب ${user.username} بنجاح',
     );
     if (ok) await _loadData();
   }
@@ -162,7 +174,9 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
             children: [
               Icon(Icons.person_add_rounded, color: c.primary),
               const SizedBox(width: 8),
-              Text(context.tr('إضافة حساب موظف جديد', 'Add Staff Account'), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+              Text(context.tr('إضافة حساب موظف جديد', 'Add Staff Account'),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 17)),
             ],
           ),
           content: SingleChildScrollView(
@@ -170,40 +184,61 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                TextField(controller: userCtrl, decoration: InputDecoration(labelText: context.tr('اسم المستخدم', 'Username'))),
+                TextField(
+                    controller: userCtrl,
+                    decoration: InputDecoration(
+                        labelText: context.tr('اسم المستخدم', 'Username'))),
                 const SizedBox(height: 12),
-                TextField(controller: passCtrl, obscureText: true, decoration: InputDecoration(labelText: context.tr('كلمة المرور', 'Password'))),
+                TextField(
+                    controller: passCtrl,
+                    obscureText: true,
+                    decoration: InputDecoration(
+                        labelText: context.tr('كلمة المرور', 'Password'))),
                 const SizedBox(height: 12),
                 TextField(
                   controller: phoneCtrl,
                   keyboardType: TextInputType.phone,
                   textDirection: TextDirection.ltr,
                   textAlign: TextAlign.right,
-                  decoration: InputDecoration(labelText: context.tr('رقم الموبايل (مثال: 01012345678)', 'Phone (e.g. 01012345678)')),
+                  decoration: InputDecoration(
+                      labelText: context.tr('رقم الموبايل (مثال: 01012345678)',
+                          'Phone (e.g. 01012345678)')),
                 ),
                 const SizedBox(height: 14),
                 DropdownButtonFormField<String>(
                   value: selectedRole,
                   items: [
-                    DropdownMenuItem(value: 'admin', child: Text(context.tr('أدمن فرع (مدير فرع)', 'Branch Admin'))),
-                    DropdownMenuItem(value: 'cashier', child: Text(context.tr('كاشير / موظف بيع', 'Cashier'))),
+                    DropdownMenuItem(
+                        value: 'admin',
+                        child: Text(
+                            context.tr('أدمن فرع (مدير فرع)', 'Branch Admin'))),
+                    DropdownMenuItem(
+                        value: 'cashier',
+                        child: Text(context.tr('كاشير / موظف بيع', 'Cashier'))),
                   ],
-                  onChanged: (v) => setDState(() => selectedRole = v ?? 'admin'),
-                  decoration: InputDecoration(labelText: context.tr('الصلاحية والدور', 'Role')),
+                  onChanged: (v) =>
+                      setDState(() => selectedRole = v ?? 'admin'),
+                  decoration: InputDecoration(
+                      labelText: context.tr('الصلاحية والدور', 'Role')),
                 ),
                 const SizedBox(height: 14),
                 if (_tenants.isNotEmpty)
                   DropdownButtonFormField<int>(
                     value: selectedTenant,
-                    items: _tenants.map((t) => DropdownMenuItem(value: t.id, child: Text(t.name))).toList(),
+                    items: _tenants
+                        .map((t) =>
+                            DropdownMenuItem(value: t.id, child: Text(t.name)))
+                        .toList(),
                     onChanged: (v) => setDState(() => selectedTenant = v),
-                    decoration: InputDecoration(labelText: context.tr('الفرع التابع له', 'Branch')),
+                    decoration: InputDecoration(
+                        labelText: context.tr('الفرع التابع له', 'Branch')),
                   )
                 else
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Text(
-                      context.tr('سيتم تعيين المستخدم للفرع الرئيسي تلقائياً', 'User will be assigned to Main Branch automatically'),
+                      context.tr('سيتم تعيين المستخدم للفرع الرئيسي تلقائياً',
+                          'User will be assigned to Main Branch automatically'),
                       style: TextStyle(color: c.onSurfaceVariant, fontSize: 12),
                     ),
                   ),
@@ -211,11 +246,14 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: Text(context.tr('إلغاء', 'Cancel'))),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: Text(context.tr('إلغاء', 'Cancel'))),
             ElevatedButton(
               onPressed: () async {
                 if (userCtrl.text.trim().isEmpty || passCtrl.text.isEmpty) {
-                  return snack(context, 'اسم المستخدم وكلمة المرور مطلوبان', error: true);
+                  return snack(context, 'اسم المستخدم وكلمة المرور مطلوبان',
+                      error: true);
                 }
                 Navigator.pop(ctx);
                 final ok = await guarded(
@@ -242,11 +280,11 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
   Future<void> _editUserCredentials(AppUser u) async {
     final c = context.colors;
     final userCtrl = TextEditingController(text: u.username);
+    final emailCtrl = TextEditingController(text: u.email ?? '');
     final passCtrl = TextEditingController();
     final confirmPassCtrl = TextEditingController();
     bool hidePass = true;
     bool hideConfirm = true;
-    final isRoot = u.username == 'abosamir';
 
     await showDialog<bool>(
       context: context,
@@ -257,16 +295,25 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
             children: [
               Container(
                 padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(color: c.surfaceContainerHigh, borderRadius: BorderRadius.circular(10)),
-                child: Icon(Icons.manage_accounts_rounded, color: c.primary, size: 22),
+                decoration: BoxDecoration(
+                    color: c.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(10)),
+                child: Icon(Icons.manage_accounts_rounded,
+                    color: c.primary, size: 22),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(context.tr('تعديل بيانات الدخول', 'Edit Credentials'), style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: c.onSurface)),
-                    Text('${u.username} (${u.roleDisplay})', style: TextStyle(fontSize: 12, color: c.onSurfaceVariant)),
+                    Text(context.tr('تعديل بيانات الدخول', 'Edit Credentials'),
+                        style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 16,
+                            color: c.onSurface)),
+                    Text('${u.username} (${u.roleDisplay})',
+                        style:
+                            TextStyle(fontSize: 12, color: c.onSurfaceVariant)),
                   ],
                 ),
               ),
@@ -287,50 +334,91 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
                       border: Border.all(color: c.outlineVariant),
                     ),
                     child: Text(
-                      isRoot
-                          ? 'أنت تقوم بتعديل حساب السوبر أدمن الرئيسي (اسم المستخدم محمي وثابت ويمكنك تحديث كلمة المرور).'
-                          : 'بصفتك السوبر أدمن (abosamir)، يمكنك تغيير اسم المستخدم و/أو كلمة المرور لهذا الحساب.',
-                      style: TextStyle(fontSize: 12, color: c.onSurfaceVariant, fontWeight: FontWeight.w600),
+                      'يمكن للسوبر أدمن تحديث اسم المستخدم و/أو كلمة المرور لهذا الحساب.',
+                      style: TextStyle(
+                          fontSize: 12,
+                          color: c.onSurfaceVariant,
+                          fontWeight: FontWeight.w600),
                     ),
                   ),
                   const SizedBox(height: 14),
-                  Text(context.tr('اسم المستخدم (Username)', 'Username'), style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: c.onSurface)),
+                  Text(context.tr('اسم المستخدم (Username)', 'Username'),
+                      style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12,
+                          color: c.onSurface)),
                   const SizedBox(height: 6),
                   TextField(
                     controller: userCtrl,
-                    enabled: !isRoot,
                     decoration: InputDecoration(
-                      prefixIcon: Icon(Icons.person_outline_rounded, color: c.primary),
-                      helperText: isRoot ? 'اسم مستخدم السوبر أدمن الأساسي محمي' : '3 أحرف على الأقل، بدون مسافات',
+                      prefixIcon:
+                          Icon(Icons.person_outline_rounded, color: c.primary),
+                      helperText: '3 أحرف على الأقل، بدون مسافات',
                     ),
                   ),
                   const SizedBox(height: 14),
-                  Text(context.tr('كلمة المرور الجديدة', 'New Password'), style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: c.onSurface)),
+                  Text(
+                      context.tr('البريد الإلكتروني لاستعادة كلمة المرور',
+                          'Password reset email'),
+                      style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12,
+                          color: c.onSurface)),
+                  const SizedBox(height: 6),
+                  TextField(
+                      controller: emailCtrl,
+                      keyboardType: TextInputType.emailAddress,
+                      textDirection: TextDirection.ltr,
+                      decoration:
+                          const InputDecoration(hintText: 'name@example.com')),
+                  const SizedBox(height: 14),
+                  Text(context.tr('كلمة المرور الجديدة', 'New Password'),
+                      style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12,
+                          color: c.onSurface)),
                   const SizedBox(height: 6),
                   TextField(
                     controller: passCtrl,
                     obscureText: hidePass,
                     decoration: InputDecoration(
-                      prefixIcon: Icon(Icons.lock_outline_rounded, color: c.primary),
+                      prefixIcon:
+                          Icon(Icons.lock_outline_rounded, color: c.primary),
                       hintText: 'اتركها فارغة إذا لم ترد التغيير...',
                       suffixIcon: IconButton(
-                        icon: Icon(hidePass ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: c.onSurfaceVariant),
+                        icon: Icon(
+                            hidePass
+                                ? Icons.visibility_off_outlined
+                                : Icons.visibility_outlined,
+                            color: c.onSurfaceVariant),
                         onPressed: () => setDState(() => hidePass = !hidePass),
                       ),
                     ),
                   ),
                   const SizedBox(height: 14),
-                  Text(context.tr('تأكيد كلمة المرور الجديدة', 'Confirm New Password'), style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12, color: c.onSurface)),
+                  Text(
+                      context.tr(
+                          'تأكيد كلمة المرور الجديدة', 'Confirm New Password'),
+                      style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12,
+                          color: c.onSurface)),
                   const SizedBox(height: 6),
                   TextField(
                     controller: confirmPassCtrl,
                     obscureText: hideConfirm,
                     decoration: InputDecoration(
-                      prefixIcon: Icon(Icons.lock_reset_rounded, color: c.primary),
+                      prefixIcon:
+                          Icon(Icons.lock_reset_rounded, color: c.primary),
                       hintText: 'أعد كتابة كلمة المرور للتأكيد...',
                       suffixIcon: IconButton(
-                        icon: Icon(hideConfirm ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: c.onSurfaceVariant),
-                        onPressed: () => setDState(() => hideConfirm = !hideConfirm),
+                        icon: Icon(
+                            hideConfirm
+                                ? Icons.visibility_off_outlined
+                                : Icons.visibility_outlined,
+                            color: c.onSurfaceVariant),
+                        onPressed: () =>
+                            setDState(() => hideConfirm = !hideConfirm),
                       ),
                     ),
                   ),
@@ -339,30 +427,39 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(context.tr('إلغاء', 'Cancel'))),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(context.tr('إلغاء', 'Cancel'))),
             ElevatedButton.icon(
               icon: const Icon(Icons.save_rounded, size: 18),
               label: Text(context.tr('حفظ التعديلات', 'Save Changes')),
               onPressed: () async {
                 final newUsername = userCtrl.text.trim();
+                final newEmail = emailCtrl.text.trim();
                 final newPass = passCtrl.text;
                 final confirmPass = confirmPassCtrl.text;
 
-                if (!isRoot && newUsername.length < 3) {
-                  return snack(context, 'اسم المستخدم يجب ألا يقل عن 3 أحرف', error: true);
+                if (newUsername.length < 3) {
+                  return snack(context, 'اسم المستخدم يجب ألا يقل عن 3 أحرف',
+                      error: true);
                 }
                 if (newPass.isNotEmpty) {
                   if (newPass.length < 6) {
-                    return snack(context, 'كلمة المرور يجب ألا تقل عن 6 أحرف', error: true);
+                    return snack(context, 'كلمة المرور يجب ألا تقل عن 6 أحرف',
+                        error: true);
                   }
                   if (newPass != confirmPass) {
-                    return snack(context, 'كلمتا المرور غير متطابقتين', error: true);
+                    return snack(context, 'كلمتا المرور غير متطابقتين',
+                        error: true);
                   }
                 }
-                final usernameChanged = !isRoot && newUsername != u.username;
+                final usernameChanged = newUsername != u.username;
+                final emailChanged = newEmail != (u.email ?? '');
                 final passChanged = newPass.isNotEmpty;
-                if (!usernameChanged && !passChanged) {
-                  return snack(context, 'لم تقم بتغيير اسم المستخدم أو إدخال كلمة مرور جديدة', error: true);
+                if (!usernameChanged && !emailChanged && !passChanged) {
+                  return snack(context,
+                      'لم تقم بتغيير اسم المستخدم أو إدخال كلمة مرور جديدة',
+                      error: true);
                 }
 
                 Navigator.pop(ctx, true);
@@ -372,10 +469,12 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
                     '/api/users/${Uri.encodeComponent(u.username)}/credentials',
                     {
                       if (usernameChanged) 'newUsername': newUsername,
+                      if (emailChanged) 'email': newEmail,
                       if (passChanged) 'newPassword': newPass,
                     },
                   ),
-                  success: 'تم تحديث بيانات الدخول للمستخدم (${usernameChanged ? newUsername : u.username}) بنجاح!',
+                  success:
+                      'تم تحديث بيانات الدخول للمستخدم (${usernameChanged ? newUsername : u.username}) بنجاح!',
                 );
                 if (ok) await _loadData();
               },
@@ -386,6 +485,7 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
     );
 
     userCtrl.dispose();
+    emailCtrl.dispose();
     passCtrl.dispose();
     confirmPassCtrl.dispose();
   }
@@ -396,10 +496,17 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('تغيير كلمة المرور لـ "${u.username}"'),
-        content: TextField(controller: ctrl, obscureText: true, decoration: const InputDecoration(hintText: 'أدخل كلمة المرور الجديدة...')),
+        content: TextField(
+            controller: ctrl,
+            obscureText: true,
+            decoration:
+                const InputDecoration(hintText: 'أدخل كلمة المرور الجديدة...')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
-          ElevatedButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('حفظ')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+          ElevatedButton(
+              onPressed: () => Navigator.pop(ctx, ctrl.text),
+              child: const Text('حفظ')),
         ],
       ),
     );
@@ -407,14 +514,17 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
     if (value == null || value.isEmpty || !mounted) return;
     await guarded(
       context,
-      () => _api.put('/api/users/${Uri.encodeComponent(u.username)}/password', {'newPassword': value}),
+      () => _api.put('/api/users/${Uri.encodeComponent(u.username)}/password',
+          {'newPassword': value}),
       success: 'تم تحديث كلمة المرور لـ ${u.username}',
     );
   }
 
   Future<void> _changeUserBranch(AppUser u) async {
     if (_tenants.isEmpty) {
-      snack(context, 'لا توجد فروع مسجلة حالياً، يمكنك إنشاء فروع من تبويب إدارة الفروع', error: true);
+      snack(context,
+          'لا توجد فروع مسجلة حالياً، يمكنك إنشاء فروع من تبويب إدارة الفروع',
+          error: true);
       return;
     }
     int chosenTenant = u.tenantId ?? _tenants.first.id;
@@ -425,13 +535,19 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
           title: Text('نقل "${u.username}" لفرع آخر'),
           content: DropdownButtonFormField<int>(
             value: chosenTenant,
-            items: _tenants.map((t) => DropdownMenuItem(value: t.id, child: Text(t.name))).toList(),
+            items: _tenants
+                .map((t) => DropdownMenuItem(value: t.id, child: Text(t.name)))
+                .toList(),
             onChanged: (v) => setDState(() => chosenTenant = v ?? chosenTenant),
             decoration: const InputDecoration(labelText: 'اختر الفرع الجديد'),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
-            ElevatedButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('نقل الحساب')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('إلغاء')),
+            ElevatedButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('نقل الحساب')),
           ],
         ),
       ),
@@ -440,7 +556,8 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
     if (confirmed == true && mounted) {
       final ok = await guarded(
         context,
-        () => _api.put('/api/users/${Uri.encodeComponent(u.username)}/tenant', {'tenant_id': chosenTenant}),
+        () => _api.put('/api/users/${Uri.encodeComponent(u.username)}/tenant',
+            {'tenant_id': chosenTenant}),
         success: 'تم نقل ${u.username} للفرع الجديد بنجاح!',
       );
       if (ok) await _loadData();
@@ -448,34 +565,38 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
   }
 
   Future<void> _changeUserRole(AppUser u) async {
-    if (u.username == 'abosamir') {
-      snack(context, 'لا يمكن تغيير صلاحية السوبر أدمن الرئيسي', error: true);
+    if (u.isSuperAdmin) {
+      snack(context, 'لا يمكن تغيير صلاحية حساب السوبر أدمن', error: true);
       return;
     }
     final chosenRole = u.role == 'admin' ? 'cashier' : 'admin';
     final roleName = chosenRole == 'admin' ? 'أدمن فرع' : 'كاشير';
 
-    final confirmed = await confirmDialog(context, 'هل تريد تغيير صلاحية المستخدم "${u.username}" إلى ($roleName)؟');
+    final confirmed = await confirmDialog(context,
+        'هل تريد تغيير صلاحية المستخدم "${u.username}" إلى ($roleName)؟');
     if (!confirmed || !mounted) return;
 
     final ok = await guarded(
       context,
-      () => _api.put('/api/users/${Uri.encodeComponent(u.username)}/role', {'role': chosenRole}),
+      () => _api.put('/api/users/${Uri.encodeComponent(u.username)}/role',
+          {'role': chosenRole}),
       success: 'تم تغيير صلاحية ${u.username} إلى $roleName بنجاح',
     );
     if (ok) await _loadData();
   }
 
   Future<void> _deleteUser(AppUser u) async {
-    if (u.username == 'abosamir') {
-      snack(context, 'لا يمكن حذف حساب السوبر أدمن الرئيسي', error: true);
+    if (u.isSuperAdmin) {
+      snack(context, 'لا يمكن حذف حساب سوبر أدمن', error: true);
       return;
     }
     if (u.username == context.read<AuthState>().username) {
       snack(context, 'لا يمكنك حذف حسابك الحالي', error: true);
       return;
     }
-    if (!await confirmDialog(context, 'هل تريد حذف حساب المستخدم "${u.username}" نهائياً من النظام؟') || !mounted) return;
+    if (!await confirmDialog(context,
+            'هل تريد حذف حساب المستخدم "${u.username}" نهائياً من النظام؟') ||
+        !mounted) return;
     final ok = await guarded(
       context,
       () => _api.delete('/api/users/${Uri.encodeComponent(u.username)}'),
@@ -502,18 +623,36 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                TextField(controller: nameCtrl, decoration: const InputDecoration(labelText: 'اسم الفرع (مثال: فرع الشيخ زايد)')),
+                TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                        labelText: 'اسم الفرع (مثال: فرع الشيخ زايد)')),
                 const SizedBox(height: 10),
-                TextField(controller: codeCtrl, decoration: const InputDecoration(labelText: 'كود الفرع بالإنجليزية (مثال: zayed)')),
+                TextField(
+                    controller: codeCtrl,
+                    decoration: const InputDecoration(
+                        labelText: 'كود الفرع بالإنجليزية (مثال: zayed)')),
                 const SizedBox(height: 10),
-                TextField(controller: phoneCtrl, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'رقم هاتف الفرع')),
+                TextField(
+                    controller: phoneCtrl,
+                    keyboardType: TextInputType.phone,
+                    decoration:
+                        const InputDecoration(labelText: 'رقم هاتف الفرع')),
                 const SizedBox(height: 10),
-                TextField(controller: addrCtrl, decoration: const InputDecoration(labelText: 'العنوان')),
+                TextField(
+                    controller: addrCtrl,
+                    decoration: const InputDecoration(labelText: 'العنوان')),
                 const SizedBox(height: 10),
-                TextField(controller: taxCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'نسبة الضريبة (مثال: 0.10)')),
+                TextField(
+                    controller: taxCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                        labelText: 'نسبة الضريبة (مثال: 0.10)')),
                 const SizedBox(height: 10),
                 CheckboxListTile(
-                  title: const Text('نسخ قائمة المنتجات الأساسية تلقائياً للفرع الجديد', style: TextStyle(fontSize: 13)),
+                  title: const Text(
+                      'نسخ قائمة المنتجات الأساسية تلقائياً للفرع الجديد',
+                      style: TextStyle(fontSize: 13)),
                   value: copyMenu,
                   onChanged: (v) => setDialogState(() => copyMenu = v ?? true),
                   controlAffinity: ListTileControlAffinity.leading,
@@ -522,10 +661,13 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('إلغاء')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('إلغاء')),
             ElevatedButton(
               onPressed: () async {
-                if (nameCtrl.text.trim().isEmpty || codeCtrl.text.trim().isEmpty) {
+                if (nameCtrl.text.trim().isEmpty ||
+                    codeCtrl.text.trim().isEmpty) {
                   return snack(context, 'اسم الفرع وكوده مطلوبان', error: true);
                 }
                 Navigator.pop(ctx);
@@ -567,7 +709,9 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
             builder: (context, constraints) => SingleChildScrollView(
               padding: const EdgeInsets.all(24),
               child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: (constraints.maxHeight - 48).clamp(0, double.infinity)),
+                constraints: BoxConstraints(
+                    minHeight:
+                        (constraints.maxHeight - 48).clamp(0, double.infinity)),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -580,11 +724,19 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
                             Container(
                               width: 36,
                               height: 36,
-                              decoration: BoxDecoration(color: c.primary, borderRadius: BorderRadius.circular(10)),
-                              child: Icon(Icons.coffee_rounded, size: 20, color: c.onPrimary),
+                              decoration: BoxDecoration(
+                                  color: c.primary,
+                                  borderRadius: BorderRadius.circular(10)),
+                              child: Icon(Icons.coffee_rounded,
+                                  size: 20, color: c.onPrimary),
                             ),
                             const SizedBox(width: 8),
-                            Text('ASCS Cafe', style: TextStyle(fontFamily: 'Cairo', fontSize: 16, fontWeight: FontWeight.w700, color: c.primary)),
+                            Text('ASCS Cafe',
+                                style: TextStyle(
+                                    fontFamily: 'Cairo',
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                    color: c.primary)),
                           ],
                         ),
                         const AppPrefsControls(),
@@ -614,47 +766,89 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
                                         color: c.primary,
                                         borderRadius: BorderRadius.circular(14),
                                       ),
-                                      child: Icon(Icons.admin_panel_settings_rounded, color: c.onPrimary, size: 26),
+                                      child: Icon(
+                                          Icons.admin_panel_settings_rounded,
+                                          color: c.onPrimary,
+                                          size: 26),
                                     ),
                                   ),
                                   const SizedBox(height: 12),
                                   Text(
-                                    context.tr('تسجيل دخول المشرف', 'Supervisor Sign In'),
+                                    context.tr('تسجيل دخول المشرف',
+                                        'Supervisor Sign In'),
                                     textAlign: TextAlign.center,
-                                    style: TextStyle(fontFamily: 'Cairo', fontSize: 22, fontWeight: FontWeight.w700, color: c.onSurface),
+                                    style: TextStyle(
+                                        fontFamily: 'Cairo',
+                                        fontSize: 22,
+                                        fontWeight: FontWeight.w700,
+                                        color: c.onSurface),
                                   ),
                                   const SizedBox(height: 6),
                                   Text(
-                                    context.tr('أدخل بيانات السوبر أدمن للوصول إلى لوحة التراخيص', 'Enter Super Admin credentials to access the licensing console'),
+                                    context.tr(
+                                        'أدخل بيانات السوبر أدمن للوصول إلى لوحة التراخيص',
+                                        'Enter Super Admin credentials to access the licensing console'),
                                     textAlign: TextAlign.center,
-                                    style: TextStyle(fontFamily: 'Tajawal', fontSize: 14, color: c.onSurfaceVariant),
+                                    style: TextStyle(
+                                        fontFamily: 'Tajawal',
+                                        fontSize: 14,
+                                        color: c.onSurfaceVariant),
                                   ),
                                   const SizedBox(height: 22),
-                                  Text(context.tr('اسم المستخدم', 'Username'), style: TextStyle(fontFamily: 'Cairo', fontSize: 12, fontWeight: FontWeight.w600, color: c.onSurface)),
+                                  Text(context.tr('اسم المستخدم', 'Username'),
+                                      style: TextStyle(
+                                          fontFamily: 'Cairo',
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: c.onSurface)),
                                   const SizedBox(height: 6),
                                   TextField(
                                     controller: _loginUser,
-                                    autofillHints: const [AutofillHints.username],
+                                    autofillHints: const [
+                                      AutofillHints.username
+                                    ],
                                     textInputAction: TextInputAction.next,
                                     decoration: InputDecoration(
-                                      hintText: 'abosamir',
-                                      prefixIcon: Icon(Icons.admin_panel_settings_outlined, color: c.onSurfaceVariant, size: 18),
+                                      hintText: context.tr(
+                                          'اسم المستخدم', 'Username'),
+                                      prefixIcon: Icon(
+                                          Icons.admin_panel_settings_outlined,
+                                          color: c.onSurfaceVariant,
+                                          size: 18),
                                     ),
                                   ),
                                   const SizedBox(height: 16),
-                                  Text(context.tr('كلمة المرور', 'Password'), style: TextStyle(fontFamily: 'Cairo', fontSize: 12, fontWeight: FontWeight.w600, color: c.onSurface)),
+                                  Text(context.tr('كلمة المرور', 'Password'),
+                                      style: TextStyle(
+                                          fontFamily: 'Cairo',
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                          color: c.onSurface)),
                                   const SizedBox(height: 6),
                                   TextField(
                                     controller: _loginPass,
                                     obscureText: _loginHide,
-                                    autofillHints: const [AutofillHints.password],
+                                    autofillHints: const [
+                                      AutofillHints.password
+                                    ],
                                     onSubmitted: (_) => _submitLogin(),
                                     decoration: InputDecoration(
-                                      hintText: context.tr('أدخل كلمة مرور السوبر أدمن...', 'Enter Super Admin password...'),
-                                      prefixIcon: Icon(Icons.lock_outline_rounded, color: c.onSurfaceVariant, size: 18),
+                                      hintText: context.tr(
+                                          'أدخل كلمة مرور السوبر أدمن...',
+                                          'Enter Super Admin password...'),
+                                      prefixIcon: Icon(
+                                          Icons.lock_outline_rounded,
+                                          color: c.onSurfaceVariant,
+                                          size: 18),
                                       suffixIcon: IconButton(
-                                        icon: Icon(_loginHide ? Icons.visibility_off_outlined : Icons.visibility_outlined, color: c.onSurfaceVariant, size: 18),
-                                        onPressed: () => setState(() => _loginHide = !_loginHide),
+                                        icon: Icon(
+                                            _loginHide
+                                                ? Icons.visibility_off_outlined
+                                                : Icons.visibility_outlined,
+                                            color: c.onSurfaceVariant,
+                                            size: 18),
+                                        onPressed: () => setState(
+                                            () => _loginHide = !_loginHide),
                                       ),
                                     ),
                                   ),
@@ -664,32 +858,53 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
                                       margin: const EdgeInsets.only(bottom: 14),
                                       padding: const EdgeInsets.all(12),
                                       decoration: BoxDecoration(
-                                        color: isDark ? const Color(0xFF421015) : const Color(0xFFFEE2E2),
+                                        color: isDark
+                                            ? const Color(0xFF421015)
+                                            : const Color(0xFFFEE2E2),
                                         borderRadius: BorderRadius.circular(10),
-                                        border: Border.all(color: c.error.withValues(alpha: 0.5)),
+                                        border: Border.all(
+                                            color:
+                                                c.error.withValues(alpha: 0.5)),
                                       ),
                                       child: Row(
                                         children: [
-                                          Icon(Icons.error_outline_rounded, color: c.error, size: 18),
+                                          Icon(Icons.error_outline_rounded,
+                                              color: c.error, size: 18),
                                           const SizedBox(width: 8),
-                                          Expanded(child: Text(_loginError!, style: TextStyle(color: c.error, fontWeight: FontWeight.w600, fontSize: 13))),
+                                          Expanded(
+                                              child: Text(_loginError!,
+                                                  style: TextStyle(
+                                                      color: c.error,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      fontSize: 13))),
                                         ],
                                       ),
                                     ),
                                   SizedBox(
                                     height: 48,
                                     child: ElevatedButton(
-                                      onPressed: _loginBusy ? null : _submitLogin,
+                                      onPressed:
+                                          _loginBusy ? null : _submitLogin,
                                       child: _loginBusy
-                                          ? SizedBox(height: 20, width: 20, child: CircularProgressIndicator(strokeWidth: 2, color: c.onPrimary))
-                                          : Text(context.tr('دخول لوحة التحكم', 'Enter Control Panel')),
+                                          ? SizedBox(
+                                              height: 20,
+                                              width: 20,
+                                              child: CircularProgressIndicator(
+                                                  strokeWidth: 2,
+                                                  color: c.onPrimary))
+                                          : Text(context.tr('دخول لوحة التحكم',
+                                              'Enter Control Panel')),
                                     ),
                                   ),
                                   const SizedBox(height: 12),
                                   OutlinedButton.icon(
                                     onPressed: () => context.go('/login'),
-                                    icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                                    label: Text(context.tr('الذهاب لتسجيل الدخول العادي', 'Go to Standard Login')),
+                                    icon: const Icon(Icons.arrow_back_rounded,
+                                        size: 18),
+                                    label: Text(context.tr(
+                                        'الذهاب لتسجيل الدخول العادي',
+                                        'Go to Standard Login')),
                                   ),
                                 ],
                               ),
@@ -700,7 +915,11 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
                     ),
                     Text(
                       'ASCS Cafe • Super Admin Portal',
-                      style: TextStyle(fontFamily: 'Cairo', fontSize: 12, fontWeight: FontWeight.w600, color: c.onSurfaceVariant),
+                      style: TextStyle(
+                          fontFamily: 'Cairo',
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: c.onSurfaceVariant),
                     ),
                   ],
                 ),
@@ -741,16 +960,30 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
                           Container(
                             width: 36,
                             height: 36,
-                            decoration: BoxDecoration(color: c.primary, borderRadius: BorderRadius.circular(10)),
-                            child: Icon(Icons.coffee_rounded, size: 20, color: c.onPrimary),
+                            decoration: BoxDecoration(
+                                color: c.primary,
+                                borderRadius: BorderRadius.circular(10)),
+                            child: Icon(Icons.coffee_rounded,
+                                size: 20, color: c.onPrimary),
                           ),
                           const SizedBox(width: 8),
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Text('ASCS Cafe', style: TextStyle(fontFamily: 'Cairo', fontSize: 16, fontWeight: FontWeight.w700, color: c.primary)),
-                              Text(context.tr('لوحة السوبر أدمن', 'Super Admin Console'), style: TextStyle(fontFamily: 'Cairo', fontSize: 12, color: c.onSurfaceVariant)),
+                              Text('ASCS Cafe',
+                                  style: TextStyle(
+                                      fontFamily: 'Cairo',
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w700,
+                                      color: c.primary)),
+                              Text(
+                                  context.tr('لوحة السوبر أدمن',
+                                      'Super Admin Console'),
+                                  style: TextStyle(
+                                      fontFamily: 'Cairo',
+                                      fontSize: 12,
+                                      color: c.onSurfaceVariant)),
                             ],
                           ),
                         ],
@@ -765,8 +998,10 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
                         child: Wrap(
                           spacing: 4,
                           children: [
-                            _tabPill(0, Icons.people_alt_rounded, '${context.tr('المستخدمين', 'Users')} (${_users.length})'),
-                            _tabPill(1, Icons.hub_outlined, '${context.tr('الفروع', 'Branches')} (${_tenants.length})'),
+                            _tabPill(0, Icons.people_alt_rounded,
+                                '${context.tr('المستخدمين', 'Users')} (${_users.length})'),
+                            _tabPill(1, Icons.hub_outlined,
+                                '${context.tr('الفروع', 'Branches')} (${_tenants.length})'),
                           ],
                         ),
                       ),
@@ -801,7 +1036,9 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
             Expanded(
               child: _loading
                   ? const Center(child: CircularProgressIndicator())
-                  : (_activeTab == 0 ? _buildAllUsersTab() : _buildTenantsTab()),
+                  : (_activeTab == 0
+                      ? _buildAllUsersTab()
+                      : _buildTenantsTab()),
             ),
           ],
         ),
@@ -823,7 +1060,8 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 16, color: selected ? c.onPrimary : c.onSurfaceVariant),
+              Icon(icon,
+                  size: 16, color: selected ? c.onPrimary : c.onSurfaceVariant),
               const SizedBox(width: 6),
               Text(
                 label,
@@ -885,20 +1123,31 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        context.tr('إدارة تراخيص الأجهزة وحسابات المستخدمين', 'Device Licenses & Staff Accounts'),
-                        style: TextStyle(fontFamily: 'Cairo', fontSize: 24, fontWeight: FontWeight.w700, color: c.onSurface),
+                        context.tr('إدارة تراخيص الأجهزة وحسابات المستخدمين',
+                            'Device Licenses & Staff Accounts'),
+                        style: TextStyle(
+                            fontFamily: 'Cairo',
+                            fontSize: 24,
+                            fontWeight: FontWeight.w700,
+                            color: c.onSurface),
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        context.tr('التحكم الشامل في حسابات الموظفين، الصلاحيات، وتوزيع الفروع', 'Manage staff accounts, roles, and branch assignments'),
-                        style: TextStyle(fontFamily: 'Tajawal', fontSize: 14, color: c.onSurfaceVariant),
+                        context.tr(
+                            'التحكم الشامل في حسابات الموظفين، الصلاحيات، وتوزيع الفروع',
+                            'Manage staff accounts, roles, and branch assignments'),
+                        style: TextStyle(
+                            fontFamily: 'Tajawal',
+                            fontSize: 14,
+                            color: c.onSurfaceVariant),
                       ),
                     ],
                   ),
                   ElevatedButton.icon(
                     onPressed: _showAddUserDialog,
                     icon: const Icon(Icons.person_add_rounded, size: 18),
-                    label: Text(context.tr('إضافة حساب موظف جديد', 'Add Staff Account')),
+                    label: Text(context.tr(
+                        'إضافة حساب موظف جديد', 'Add Staff Account')),
                   ),
                 ],
               ),
@@ -909,7 +1158,9 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
                   margin: const EdgeInsets.only(bottom: 16),
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: isDark ? const Color(0xFF421015) : const Color(0xFFFEE2E2),
+                    color: isDark
+                        ? const Color(0xFF421015)
+                        : const Color(0xFFFEE2E2),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(color: c.error.withValues(alpha: 0.5)),
                   ),
@@ -917,9 +1168,15 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
                     children: [
                       Icon(Icons.cloud_off_rounded, color: c.error, size: 24),
                       const SizedBox(width: 12),
-                      Expanded(child: Text(_loadError!, style: TextStyle(color: c.error, fontWeight: FontWeight.w600))),
+                      Expanded(
+                          child: Text(_loadError!,
+                              style: TextStyle(
+                                  color: c.error,
+                                  fontWeight: FontWeight.w600))),
                       ElevatedButton.icon(
-                        style: ElevatedButton.styleFrom(backgroundColor: c.error, foregroundColor: c.onError),
+                        style: ElevatedButton.styleFrom(
+                            backgroundColor: c.error,
+                            foregroundColor: c.onError),
                         icon: const Icon(Icons.refresh_rounded, size: 16),
                         label: Text(context.tr('إعادة المحاولة', 'Retry')),
                         onPressed: _loadData,
@@ -931,17 +1188,35 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
               // 5 KPI Cards (matching HTML grid-cols-5)
               LayoutBuilder(
                 builder: (context, box) {
-                  final cols = box.maxWidth >= 900 ? 5 : (box.maxWidth >= 560 ? 3 : 2);
+                  final cols =
+                      box.maxWidth >= 900 ? 5 : (box.maxWidth >= 560 ? 3 : 2);
                   final width = (box.maxWidth - (cols - 1) * 12) / cols;
                   return Wrap(
                     spacing: 12,
                     runSpacing: 12,
                     children: [
-                      _kpiCard(width, context.tr('إجمالي الحسابات', 'Total Accounts'), '${_users.length}', c.primary),
-                      _kpiCard(width, context.tr('الحسابات المفعلة', 'Active Accounts'), '$activeCount', c.success),
-                      _kpiCard(width, context.tr('الحسابات المعطلة', 'Disabled'), '$inactiveCount', c.error),
-                      _kpiCard(width, context.tr('مشرفين الفروع', 'Branch Admins'), '$adminsCount', c.secondary),
-                      _kpiCard(width, context.tr('موظفي الكاشير', 'Cashiers'), '$cashiersCount', c.onSurface),
+                      _kpiCard(
+                          width,
+                          context.tr('إجمالي الحسابات', 'Total Accounts'),
+                          '${_users.length}',
+                          c.primary),
+                      _kpiCard(
+                          width,
+                          context.tr('الحسابات المفعلة', 'Active Accounts'),
+                          '$activeCount',
+                          c.success),
+                      _kpiCard(
+                          width,
+                          context.tr('الحسابات المعطلة', 'Disabled'),
+                          '$inactiveCount',
+                          c.error),
+                      _kpiCard(
+                          width,
+                          context.tr('مشرفين الفروع', 'Branch Admins'),
+                          '$adminsCount',
+                          c.secondary),
+                      _kpiCard(width, context.tr('موظفي الكاشير', 'Cashiers'),
+                          '$cashiersCount', c.onSurface),
                     ],
                   );
                 },
@@ -963,12 +1238,22 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              context.tr('سجل مستخدمي وموظفي النظام', 'System Users & Staff Directory'),
-                              style: TextStyle(fontFamily: 'Cairo', fontSize: 18, fontWeight: FontWeight.w700, color: c.onSurface),
+                              context.tr('سجل مستخدمي وموظفي النظام',
+                                  'System Users & Staff Directory'),
+                              style: TextStyle(
+                                  fontFamily: 'Cairo',
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w700,
+                                  color: c.onSurface),
                             ),
                             Text(
-                              context.tr('تعديل أسماء المستخدمين، تغيير كلمات المرور، أو تعطيل صلاحيات الدخول', 'Update usernames, reset passwords, or toggle login permissions'),
-                              style: TextStyle(fontFamily: 'Tajawal', fontSize: 13, color: c.onSurfaceVariant),
+                              context.tr(
+                                  'تعديل أسماء المستخدمين، تغيير كلمات المرور، أو تعطيل صلاحيات الدخول',
+                                  'Update usernames, reset passwords, or toggle login permissions'),
+                              style: TextStyle(
+                                  fontFamily: 'Tajawal',
+                                  fontSize: 13,
+                                  color: c.onSurfaceVariant),
                             ),
                           ],
                         ),
@@ -976,10 +1261,23 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
                           spacing: 6,
                           runSpacing: 6,
                           children: [
-                            _filterChip(context.tr('الكل', 'All'), _roleFilter == 'all', () => setState(() => _roleFilter = 'all')),
-                            _filterChip(context.tr('المشرفين (Admin)', 'Admins'), _roleFilter == 'admin', () => setState(() => _roleFilter = 'admin')),
-                            _filterChip(context.tr('الكاشير (Cashier)', 'Cashiers'), _roleFilter == 'cashier', () => setState(() => _roleFilter = 'cashier')),
-                            _filterChip(context.tr('سوبر أدمن', 'Super Admin'), _roleFilter == 'super_admin', () => setState(() => _roleFilter = 'super_admin')),
+                            _filterChip(
+                                context.tr('الكل', 'All'),
+                                _roleFilter == 'all',
+                                () => setState(() => _roleFilter = 'all')),
+                            _filterChip(
+                                context.tr('المشرفين (Admin)', 'Admins'),
+                                _roleFilter == 'admin',
+                                () => setState(() => _roleFilter = 'admin')),
+                            _filterChip(
+                                context.tr('الكاشير (Cashier)', 'Cashiers'),
+                                _roleFilter == 'cashier',
+                                () => setState(() => _roleFilter = 'cashier')),
+                            _filterChip(
+                                context.tr('سوبر أدمن', 'Super Admin'),
+                                _roleFilter == 'super_admin',
+                                () => setState(
+                                    () => _roleFilter = 'super_admin')),
                           ],
                         ),
                       ],
@@ -996,10 +1294,15 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
                           child: TextField(
                             controller: _searchCtrl,
                             decoration: InputDecoration(
-                              hintText: context.tr('بحث باسم المستخدم أو الهاتف أو الفرع...', 'Search username, phone, or branch...'),
-                              prefixIcon: Icon(Icons.search_rounded, color: c.onSurfaceVariant, size: 18),
+                              hintText: context.tr(
+                                  'بحث باسم المستخدم أو الهاتف أو الفرع...',
+                                  'Search username, phone, or branch...'),
+                              prefixIcon: Icon(Icons.search_rounded,
+                                  color: c.onSurfaceVariant, size: 18),
                               suffixIcon: _searchCtrl.text.isNotEmpty
-                                  ? IconButton(icon: const Icon(Icons.clear, size: 18), onPressed: () => _searchCtrl.clear())
+                                  ? IconButton(
+                                      icon: const Icon(Icons.clear, size: 18),
+                                      onPressed: () => _searchCtrl.clear())
                                   : null,
                             ),
                           ),
@@ -1009,15 +1312,29 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
                           child: DropdownButtonFormField<int>(
                             value: _tenantFilter,
                             items: [
-                              DropdownMenuItem(value: 0, child: Text(context.tr('كل الفروع', 'All Branches'))),
-                              ..._tenants.map((t) => DropdownMenuItem(value: t.id, child: Text(t.name))),
+                              DropdownMenuItem(
+                                  value: 0,
+                                  child: Text(
+                                      context.tr('كل الفروع', 'All Branches'))),
+                              ..._tenants.map((t) => DropdownMenuItem(
+                                  value: t.id, child: Text(t.name))),
                             ],
-                            onChanged: (v) => setState(() => _tenantFilter = v ?? 0),
+                            onChanged: (v) =>
+                                setState(() => _tenantFilter = v ?? 0),
                           ),
                         ),
-                        _filterChip('${context.tr('الكل', 'All')} (${_users.length})', _statusFilter == 'all', () => setState(() => _statusFilter = 'all')),
-                        _filterChip('${context.tr('مفعل', 'Active')} ($activeCount)', _statusFilter == 'active', () => setState(() => _statusFilter = 'active')),
-                        _filterChip('${context.tr('معطل', 'Disabled')} ($inactiveCount)', _statusFilter == 'inactive', () => setState(() => _statusFilter = 'inactive')),
+                        _filterChip(
+                            '${context.tr('الكل', 'All')} (${_users.length})',
+                            _statusFilter == 'all',
+                            () => setState(() => _statusFilter = 'all')),
+                        _filterChip(
+                            '${context.tr('مفعل', 'Active')} ($activeCount)',
+                            _statusFilter == 'active',
+                            () => setState(() => _statusFilter = 'active')),
+                        _filterChip(
+                            '${context.tr('معطل', 'Disabled')} ($inactiveCount)',
+                            _statusFilter == 'inactive',
+                            () => setState(() => _statusFilter = 'inactive')),
                       ],
                     ),
                     const SizedBox(height: 16),
@@ -1026,8 +1343,12 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
                         padding: const EdgeInsets.all(32),
                         child: Center(
                           child: Text(
-                            context.tr('لا يوجد مستخدمين مطابقين لمعايير البحث', 'No matching users found'),
-                            style: TextStyle(color: c.onSurfaceVariant, fontSize: 15, fontWeight: FontWeight.w600),
+                            context.tr('لا يوجد مستخدمين مطابقين لمعايير البحث',
+                                'No matching users found'),
+                            style: TextStyle(
+                                color: c.onSurfaceVariant,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600),
                           ),
                         ),
                       )
@@ -1055,11 +1376,20 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(label, style: TextStyle(fontFamily: 'Cairo', fontSize: 12, fontWeight: FontWeight.w600, color: c.onSurfaceVariant)),
+            Text(label,
+                style: TextStyle(
+                    fontFamily: 'Cairo',
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: c.onSurfaceVariant)),
             const SizedBox(height: 6),
             Text(
               value,
-              style: TextStyle(fontFamily: 'Cairo', fontSize: 28, fontWeight: FontWeight.w700, color: valueColor),
+              style: TextStyle(
+                  fontFamily: 'Cairo',
+                  fontSize: 28,
+                  fontWeight: FontWeight.w700,
+                  color: valueColor),
             ),
           ],
         ),
@@ -1069,7 +1399,11 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
 
   Widget _filterChip(String label, bool isSelected, VoidCallback onTap) {
     final c = context.colors;
-    final bg = isSelected ? c.primary : (context.isDarkTheme ? c.surfaceContainerHigh : c.surfaceContainerLow);
+    final bg = isSelected
+        ? c.primary
+        : (context.isDarkTheme
+            ? c.surfaceContainerHigh
+            : c.surfaceContainerLow);
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(999),
@@ -1097,17 +1431,22 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
     final c = context.colors;
     final isDark = context.isDarkTheme;
     final currentUsername = context.read<AuthState>().username;
-    final isRootAdmin = user.username == 'abosamir';
+    final isRootAdmin = user.isSuperAdmin;
     final isSelf = user.username == currentUsername;
     final isProtected = isRootAdmin || isSelf;
     final cardBg = isDark ? c.surfaceContainerHigh : c.surfaceContainerLow;
-    final initial = user.username.isNotEmpty ? user.username.substring(0, 1).toUpperCase() : 'U';
+    final initial = user.username.isNotEmpty
+        ? user.username.substring(0, 1).toUpperCase()
+        : 'U';
 
     final (roleBg, roleFg) = user.isSuperAdmin
         ? (c.warningContainer, c.onWarningContainer)
         : (user.role == 'admin'
             ? (c.secondaryContainer, c.onSecondaryContainer)
-            : (isDark ? c.surfaceContainer : c.surfaceContainerLowest, c.onSurface));
+            : (
+                isDark ? c.surfaceContainer : c.surfaceContainerLowest,
+                c.onSurface
+              ));
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -1115,7 +1454,10 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
       decoration: BoxDecoration(
         color: cardBg,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: user.isActive ? c.outlineVariant : c.error.withValues(alpha: 0.55)),
+        border: Border.all(
+            color: user.isActive
+                ? c.outlineVariant
+                : c.error.withValues(alpha: 0.55)),
       ),
       child: Wrap(
         alignment: WrapAlignment.spaceBetween,
@@ -1151,11 +1493,18 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
                 children: [
                   Text(
                     user.username,
-                    style: TextStyle(fontFamily: 'Cairo', fontSize: 16, fontWeight: FontWeight.w600, color: c.onSurface),
+                    style: TextStyle(
+                        fontFamily: 'Cairo',
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: c.onSurface),
                   ),
                   Text(
-                    '${user.phone != null && user.phone!.isNotEmpty ? '${context.tr('هاتف', 'Phone')}: ${user.phone} • ' : ''}${context.tr('الفرع', 'Branch')}: ${user.tenantName ?? context.tr('الفرع الرئيسي', 'Main Branch')}',
-                    style: TextStyle(fontFamily: 'Tajawal', fontSize: 13, color: c.onSurfaceVariant),
+                    '${user.phone != null && user.phone!.isNotEmpty ? '${context.tr('هاتف', 'Phone')}: ${user.phone} • ' : ''}${user.email != null && user.email!.isNotEmpty ? '${context.tr('البريد', 'Email')}: ${user.email} • ' : ''}${context.tr('الفرع', 'Branch')}: ${user.tenantName ?? context.tr('الفرع الرئيسي', 'Main Branch')}',
+                    style: TextStyle(
+                        fontFamily: 'Tajawal',
+                        fontSize: 13,
+                        color: c.onSurfaceVariant),
                   ),
                 ],
               ),
@@ -1167,18 +1516,34 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                decoration: BoxDecoration(color: roleBg, borderRadius: BorderRadius.circular(999), border: Border.all(color: c.outlineVariant)),
-                child: Text(user.roleDisplay, style: TextStyle(fontFamily: 'Cairo', fontSize: 12, fontWeight: FontWeight.w600, color: roleFg)),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                    color: roleBg,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: c.outlineVariant)),
+                child: Text(user.roleDisplay,
+                    style: TextStyle(
+                        fontFamily: 'Cairo',
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: roleFg)),
               ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(
-                  color: user.isActive ? c.successContainer : (isDark ? const Color(0xFF421015) : const Color(0xFFFEE2E2)),
+                  color: user.isActive
+                      ? c.successContainer
+                      : (isDark
+                          ? const Color(0xFF421015)
+                          : const Color(0xFFFEE2E2)),
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
-                  user.isActive ? context.tr('مفعّل', 'Active') : context.tr('معطّل', 'Disabled'),
+                  user.isActive
+                      ? context.tr('مفعّل', 'Active')
+                      : context.tr('معطّل', 'Disabled'),
                   style: TextStyle(
                     fontFamily: 'Cairo',
                     fontSize: 12,
@@ -1189,16 +1554,20 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
               ),
               OutlinedButton(
                 onPressed: () => _editUserCredentials(user),
-                child: Text(isRootAdmin ? context.tr('تغيير الباسورد', 'Password') : context.tr('تعديل البيانات', 'Edit')),
+                child: Text(context.tr('تعديل البيانات', 'Edit')),
               ),
               if (!isProtected)
                 OutlinedButton(
                   style: OutlinedButton.styleFrom(
                     foregroundColor: user.isActive ? c.error : c.success,
-                    side: BorderSide(color: (user.isActive ? c.error : c.success).withValues(alpha: 0.5)),
+                    side: BorderSide(
+                        color: (user.isActive ? c.error : c.success)
+                            .withValues(alpha: 0.5)),
                   ),
                   onPressed: () => _toggleUserStatus(user),
-                  child: Text(user.isActive ? context.tr('تعطيل', 'Disable') : context.tr('تفعيل', 'Enable')),
+                  child: Text(user.isActive
+                      ? context.tr('تعطيل', 'Disable')
+                      : context.tr('تفعيل', 'Enable')),
                 ),
               PopupMenuButton<String>(
                 icon: Icon(Icons.more_vert_rounded, color: c.onSurfaceVariant),
@@ -1210,19 +1579,32 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
                   if (val == 'del') _deleteUser(user);
                 },
                 itemBuilder: (ctx) => [
-                  PopupMenuItem(value: 'edit_creds', child: Text(context.tr('تعديل اسم المستخدم وكلمة المرور', 'Edit username & password'))),
-                  PopupMenuItem(value: 'pass', child: Text(context.tr('تغيير كلمة المرور فقط', 'Change password only'))),
+                  PopupMenuItem(
+                      value: 'edit_creds',
+                      child: Text(context.tr('تعديل اسم المستخدم وكلمة المرور',
+                          'Edit username & password'))),
+                  PopupMenuItem(
+                      value: 'pass',
+                      child: Text(context.tr(
+                          'تغيير كلمة المرور فقط', 'Change password only'))),
                   if (!user.isSuperAdmin && _tenants.isNotEmpty)
-                    PopupMenuItem(value: 'branch', child: Text(context.tr('نقل لفرع آخر', 'Move to another branch'))),
+                    PopupMenuItem(
+                        value: 'branch',
+                        child: Text(context.tr(
+                            'نقل لفرع آخر', 'Move to another branch'))),
                   if (!user.isSuperAdmin)
                     PopupMenuItem(
                       value: 'role',
-                      child: Text(user.role == 'admin' ? context.tr('تحويل لكاشير', 'Demote to Cashier') : context.tr('ترقية لأدمن فرع', 'Promote to Admin')),
+                      child: Text(user.role == 'admin'
+                          ? context.tr('تحويل لكاشير', 'Demote to Cashier')
+                          : context.tr('ترقية لأدمن فرع', 'Promote to Admin')),
                     ),
                   if (!isProtected)
                     PopupMenuItem(
                       value: 'del',
-                      child: Text(context.tr('حذف الحساب نهائياً', 'Delete Account'), style: TextStyle(color: c.error)),
+                      child: Text(
+                          context.tr('حذف الحساب نهائياً', 'Delete Account'),
+                          style: TextStyle(color: c.error)),
                     ),
                 ],
               ),
@@ -1253,9 +1635,21 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
                     Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(context.tr('إدارة الفروع والكافيهات (Multi-Tenancy)', 'Branch & Cafe Management'), style: TextStyle(color: c.onSurface, fontSize: 18, fontWeight: FontWeight.w700)),
+                        Text(
+                            context.tr(
+                                'إدارة الفروع والكافيهات (Multi-Tenancy)',
+                                'Branch & Cafe Management'),
+                            style: TextStyle(
+                                color: c.onSurface,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700)),
                         const SizedBox(height: 4),
-                        Text(context.tr('كل فرع لديه قاعدة بيانات منفصلة للطلبات والمنتجات والشيفتات والكاشير.', 'Each branch has isolated orders, menu, shifts, and staff.'), style: TextStyle(color: c.onSurfaceVariant, fontSize: 13)),
+                        Text(
+                            context.tr(
+                                'كل فرع لديه قاعدة بيانات منفصلة للطلبات والمنتجات والشيفتات والكاشير.',
+                                'Each branch has isolated orders, menu, shifts, and staff.'),
+                            style: TextStyle(
+                                color: c.onSurfaceVariant, fontSize: 13)),
                       ],
                     ),
                     ElevatedButton.icon(
@@ -1271,7 +1665,11 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
                 Panel(
                   padding: const EdgeInsets.all(32),
                   child: Center(
-                    child: Text(context.tr('لا توجد فروع مسجلة حالياً', 'No branches registered yet'), style: TextStyle(color: c.onSurfaceVariant, fontSize: 15)),
+                    child: Text(
+                        context.tr('لا توجد فروع مسجلة حالياً',
+                            'No branches registered yet'),
+                        style:
+                            TextStyle(color: c.onSurfaceVariant, fontSize: 15)),
                   ),
                 )
               else
@@ -1291,20 +1689,33 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
                             children: [
                               Container(
                                 padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(color: c.surfaceContainerHigh, borderRadius: BorderRadius.circular(12)),
-                                child: Icon(Icons.storefront_rounded, color: c.primary, size: 24),
+                                decoration: BoxDecoration(
+                                    color: c.surfaceContainerHigh,
+                                    borderRadius: BorderRadius.circular(12)),
+                                child: Icon(Icons.storefront_rounded,
+                                    color: c.primary, size: 24),
                               ),
                               const SizedBox(width: 14),
                               Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(t.name, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: c.onSurface)),
+                                  Text(t.name,
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 16,
+                                          color: c.onSurface)),
                                   Text(
                                     'كود: ${t.code} • الضريبة: ${(t.taxRate * 100).toInt()}% • ${t.phone ?? 'بدون هاتف'}',
-                                    style: TextStyle(color: c.onSurfaceVariant, fontSize: 12),
+                                    style: TextStyle(
+                                        color: c.onSurfaceVariant,
+                                        fontSize: 12),
                                   ),
-                                  if (t.address != null && t.address!.isNotEmpty)
-                                    Text(t.address!, style: TextStyle(color: c.onSurfaceVariant, fontSize: 11)),
+                                  if (t.address != null &&
+                                      t.address!.isNotEmpty)
+                                    Text(t.address!,
+                                        style: TextStyle(
+                                            color: c.onSurfaceVariant,
+                                            fontSize: 11)),
                                 ],
                               ),
                             ],
@@ -1312,8 +1723,12 @@ class _SuperAdminScreenState extends State<SuperAdminScreen> {
                           Wrap(
                             spacing: 8,
                             children: [
-                              Chip(label: Text('${t.usersCount} ${context.tr('موظف', 'staff')}')),
-                              Chip(label: Text('${t.productsCount} ${context.tr('منتج', 'items')}')),
+                              Chip(
+                                  label: Text(
+                                      '${t.usersCount} ${context.tr('موظف', 'staff')}')),
+                              Chip(
+                                  label: Text(
+                                      '${t.productsCount} ${context.tr('منتج', 'items')}')),
                             ],
                           ),
                         ],
